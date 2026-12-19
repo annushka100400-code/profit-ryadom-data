@@ -47,7 +47,7 @@ jobs:
               ('Интерфакс', 'https://www.interfax.ru/rss.asp', 'interfax.ru', False),
               ('РБК', 'https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'rbc.ru', False),
           ]
-          relevant = re.compile(r'эконом|финанс|банк|кредит|ипотек|вклад|депозит|пенси|зарплат|пособи|выплат|налог|инфляц|рубл|бирж|ключев.{0,8}ставк|безработ|ваканс|занятост|рынок труд|мрот|потребител|страхован|бюджет|сбережени|самозанят|предпринимател|бизнес|цен[аы]|индексац|трудов', re.I)
+          relevant = re.compile(r'\b(?:эконом|финанс|банк|кредит|ипотек|вклад|депозит|пенси|зарплат|пособи|выплат|налог|инфляц|рубл|бирж|ключев.{0,8}ставк|безработ|ваканс|занятост|рынок труд|мрот|потребител|страхован|бюджет|сбережени|самозанят|предпринимател|бизнес|индексац|трудов|банкрот)|\bцен(?:а|ы|у|е|ой|ам|ах)\b', re.I)
           exclude = re.compile(r'оборон|военн|армии|войн|боев|атак|бомб|обстрел|террор|оружи|наркот|убийств|изнасил|порно|алкогол|водк|лгбт|выбор[ы ов]|президент.{0,15}сша|санкци|украин|нато', re.I)
 
           def stamp(value):
@@ -126,7 +126,16 @@ jobs:
                   merged[item['link']] = {k:item[k] for k in ('title','source','link','published')}
               except (KeyError, ValueError, TypeError, AttributeError):
                   continue
-          rows = sorted(merged.values(), key=lambda x: stamp(x['published']), reverse=True)[:30]
+          rows = []
+          by_source = {}
+          for item in sorted(merged.values(), key=lambda x: stamp(x['published']), reverse=True):
+              source = item['source']
+              if by_source.get(source, 0) >= 16:
+                  continue
+              rows.append(item)
+              by_source[source] = by_source.get(source, 0) + 1
+              if len(rows) == 30:
+                  break
           if not rows or rows == old['items']:
               print('No changed headlines; existing feed kept.')
           else:
