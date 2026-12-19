@@ -1,0 +1,145 @@
+name: Обновление финансовых новостей
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/news-refresh.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profit-news-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - name: Fetch and merge verified RSS headlines
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime as dt
+          import email.utils
+          import html
+          import json
+          import re
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+
+          UTC = dt.timezone.utc
+          now = dt.datetime.now(UTC)
+          sources = [
+              ('Банк России', 'https://www.cbr.ru/rss/eventrss', 'cbr.ru', True),
+              ('Коммерсантъ', 'https://www.kommersant.ru/RSS/news.xml', 'kommersant.ru', False),
+              ('Интерфакс', 'https://www.interfax.ru/rss.asp', 'interfax.ru', False),
+              ('РБК', 'https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'rbc.ru', False),
+          ]
+          relevant = re.compile(r'эконом|финанс|банк|кредит|ипотек|вклад|депозит|пенси|зарплат|пособи|выплат|налог|инфляц|рубл|бирж|ключев.{0,8}ставк|безработ|ваканс|занятост|рынок труд|мрот|потребител|страхован|бюджет|сбережени|самозанят|предпринимател|бизнес|цен[аы]|индексац|трудов', re.I)
+          exclude = re.compile(r'военн|армии|войн|боев|атак|бомб|обстрел|террор|оружи|наркот|убийств|изнасил|порно|алкогол|водк|лгбт|выбор[ы ов]|президент.{0,15}сша|санкци|украин|нато', re.I)
+
+          def stamp(value):
+              try:
+                  v = email.utils.parsedate_to_datetime(value)
+              except (ValueError, TypeError):
+                  v = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+              if v.tzinfo is None:
+                  raise ValueError('missing timezone')
+              return v.astimezone(UTC)
+
+          def iso(v):
+              return v.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+          def valid_link(url, host=None):
+              p = urllib.parse.urlsplit(url)
+              if p.scheme != 'https' or not p.hostname or p.username or p.password:
+                  return False
+              return host is None or p.hostname == host or p.hostname.endswith('.' + host)
+
+          def clean(s):
+              return ' '.join(html.unescape(re.sub(r'<[^>]+>', ' ', s or '')).split())
+
+          def fetch(source):
+              name, url, host, official = source
+              try:
+                  req = urllib.request.Request(url, headers={'User-Agent':'Profit-Ryadom/1.0 RSS reader','Accept':'application/rss+xml, application/xml, text/xml'})
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      xml = response.read(2_000_001)
+                      if len(xml) > 2_000_000:
+                          raise ValueError('feed too large')
+                  root = ET.fromstring(xml)
+                  rows = []
+                  for item in root.findall('.//item'):
+                      try:
+                          title = clean(item.findtext('title'))
+                          link = urllib.parse.urljoin(url, clean(item.findtext('link')))
+                          if link.startswith('http://'):
+                              link = 'https://' + link[7:]
+                          date = stamp(clean(item.findtext('pubDate')))
+                          categories = ' '.join(clean(x.text) for x in item.findall('category'))
+                          if not title or len(title) > 500 or not valid_link(link, host):
+                              continue
+                          if date > now + dt.timedelta(minutes=5) or date < now - dt.timedelta(days=7):
+                              continue
+                          if exclude.search(title) or (not official and not relevant.search(title + ' ' + categories)):
+                              continue
+                          rows.append({'title': title, 'source':name, 'link':link, 'published':iso(date)})
+                      except (ValueError, TypeError, AttributeError):
+                          continue
+                  print(f'{name}: {len(rows)} relevant headlines')
+                  return True, rows
+              except Exception as exc:
+                  print(f'{name}: {type(exc).__name__}: {exc}')
+                  return False, []
+
+          path = Path('news.json')
+          old = json.loads(path.read_text(encoding='utf-8-sig'))
+          if old.get('schemaVersion') != 1 or old.get('category') != 'news' or not isinstance(old.get('items'), list):
+              raise SystemExit('Existing feed schema mismatch; no write.')
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              result = list(pool.map(fetch, sources))
+          fresh = [x for ok, rows in result if ok for x in rows]
+          if not any(ok for ok, rows in result) or not fresh:
+              raise SystemExit('No fresh verified headlines; existing feed kept.')
+          merged = {}
+          for item in old['items'] + fresh:
+              try:
+                  date = stamp(item['published'])
+                  if not valid_link(item['link']) or not item['title'].strip() or date > now + dt.timedelta(minutes=5):
+                      continue
+                  if date < now - dt.timedelta(days=7):
+                      continue
+                  merged[item['link']] = {k:item[k] for k in ('title','source','link','published')}
+              except (KeyError, ValueError, TypeError, AttributeError):
+                  continue
+          rows = sorted(merged.values(), key=lambda x: stamp(x['published']), reverse=True)[:30]
+          if not rows or rows == old['items']:
+              print('No changed headlines; existing feed kept.')
+          else:
+              payload = {'schemaVersion':1, 'category':'news', 'updatedAt':iso(now), 'items':rows}
+              path.write_text(json.dumps(payload,ensure_ascii=False,indent=2)+'\n', encoding='utf-8')
+              print(f'Prepared {len(rows)} headlines; sources: {sorted(set(x["source"] for x in rows))}')
+          PY
+      - name: Publish only news.json
+        shell: bash
+        run: |
+          if git diff --quiet -- news.json; then
+            echo "No changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- news.json
+          git commit -m "Refresh finance news from multiple RSS sources"
+          git push origin HEAD:main
