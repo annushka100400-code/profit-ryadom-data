@@ -42,12 +42,13 @@ jobs:
           now = dt.datetime.now(UTC)
           sources = [
               ('Банк России', 'https://www.cbr.ru/rss/eventrss', 'cbr.ru', True),
+              ('Банк России', 'https://www.cbr.ru/rss/RssPress', 'cbr.ru', True),
               ('Коммерсантъ', 'https://www.kommersant.ru/RSS/news.xml', 'kommersant.ru', False),
               ('Интерфакс', 'https://www.interfax.ru/rss.asp', 'interfax.ru', False),
               ('РБК', 'https://rssexport.rbc.ru/rbcnews/news/30/full.rss', 'rbc.ru', False),
           ]
           relevant = re.compile(r'эконом|финанс|банк|кредит|ипотек|вклад|депозит|пенси|зарплат|пособи|выплат|налог|инфляц|рубл|бирж|ключев.{0,8}ставк|безработ|ваканс|занятост|рынок труд|мрот|потребител|страхован|бюджет|сбережени|самозанят|предпринимател|бизнес|цен[аы]|индексац|трудов', re.I)
-          exclude = re.compile(r'военн|армии|войн|боев|атак|бомб|обстрел|террор|оружи|наркот|убийств|изнасил|порно|алкогол|водк|лгбт|выбор[ы ов]|президент.{0,15}сша|санкци|украин|нато', re.I)
+          exclude = re.compile(r'оборон|военн|армии|войн|боев|атак|бомб|обстрел|террор|оружи|наркот|убийств|изнасил|порно|алкогол|водк|лгбт|выбор[ы ов]|президент.{0,15}сша|санкци|украин|нато', re.I)
 
           def stamp(value):
               try:
@@ -73,7 +74,7 @@ jobs:
           def fetch(source):
               name, url, host, official = source
               try:
-                  req = urllib.request.Request(url, headers={'User-Agent':'Profit-Ryadom/1.0 RSS reader','Accept':'application/rss+xml, application/xml, text/xml'})
+                  req = urllib.request.Request(url, headers={'User-Agent':'Profit-Ryadom/1.0 RSS reader','Accept':'*/*'})
                   with urllib.request.urlopen(req, timeout=20) as response:
                       xml = response.read(2_000_001)
                       if len(xml) > 2_000_000:
@@ -119,6 +120,8 @@ jobs:
                   if not valid_link(item['link']) or not item['title'].strip() or date > now + dt.timedelta(minutes=5):
                       continue
                   if date < now - dt.timedelta(days=7):
+                      continue
+                  if exclude.search(item['title']) or (item.get('source') != 'Банк России' and not relevant.search(item['title'])):
                       continue
                   merged[item['link']] = {k:item[k] for k in ('title','source','link','published')}
               except (KeyError, ValueError, TypeError, AttributeError):
