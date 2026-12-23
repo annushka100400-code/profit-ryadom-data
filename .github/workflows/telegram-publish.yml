@@ -22,21 +22,23 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || vars.AUTO_TELEGRAM == 'true')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: main
+      - name: Install image renderer
+        run: python3 -m pip install --disable-pip-version-check Pillow==11.3.0
       - name: Check and send one editorial post
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          SEND: ${{ (github.event_name == 'schedule' && vars.AUTO_TELEGRAM == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+          SEND: ${{ (github.event_name == 'schedule') || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish first Telegram editorial card') }}
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, os, re, subprocess, urllib.request, urllib.error
+          import json, os, re, subprocess, urllib.request, urllib.error, uuid
           from pathlib import Path
           from datetime import datetime, timezone
 
@@ -62,7 +64,7 @@ jobs:
           channel = '@rabota_zdesss'
           key, message = selected
           message += '\n\nhttps://profit-ryadom.com/?utm_source=telegram&utm_medium=social&utm_campaign=editorial'
-          if len(message) > 4096:
+          if len(message) > 1024:
               raise SystemExit('Post is too long.')
           print('Next editorial post ID:', key)
           if not token:
@@ -91,11 +93,85 @@ jobs:
           member = api('getChatMember', {'chat_id':channel, 'user_id':bot['id']})
           if member.get('status') not in ('creator', 'administrator') or (member.get('status') == 'administrator' and not member.get('can_post_messages')):
               raise SystemExit('Bot needs channel administrator permission to post.')
+          from PIL import Image, ImageDraw, ImageFont
+          from math import hypot
+          from pathlib import Path
+          F='/usr/share/fonts/truetype/dejavu/DejaVuSans'
+          def font(n,b=True): return ImageFont.truetype(F+('-Bold.ttf' if b else '.ttf'),n)
+          def render(key, path):
+              specs={
+                'job-checklist-01': ('ПЕРЕД ОТКЛИКОМ', ['3 вопроса','работодателю'], 'Проверьте условия заранее', 'check'),
+                'remote-checklist-01': ('БЕЗОПАСНАЯ УДАЛЁНКА', ['Работа онлайн','без обмана'], 'Не отдавайте деньги и коды', 'laptop'),
+                'shift-checklist-01': ('ГИБКИЙ ГРАФИК', ['Подработка','на несколько смен'], 'Уточните оплату и график', 'calendar')
+              }
+              kicker, title, sub, kind=specs[key]
+              im=Image.new('RGB',(1080,640)); pixels=im.load()
+              for y in range(640):
+                  for x in range(1080):
+                      glow=max(0,1-hypot((x-875)/700,(y-205)/530))
+                      pixels[x,y]=(int(5+11*glow),int(32+67*glow),int(34+55*glow))
+              d=ImageDraw.Draw(im)
+              gold='#F3CD78'; white='#FFF9E9'; mint='#A2D8C6'; line='#367D70'
+              d.rounded_rectangle((38,38,1042,602),radius=34,outline=line,width=2)
+              d.text((70,74),'ПРОФИТ РЯДОМ',font=font(29),fill=gold)
+              d.line((70,128,1008,128),fill=line,width=2)
+              d.text((70,169),kicker,font=font(23),fill=mint)
+              for i,t in enumerate(title):
+                  size=65
+                  while d.textlength(t,font=font(size))>660: size-=1
+                  d.text((68,220+i*84),t,font=font(size),fill=white)
+              d.rounded_rectangle((70,428,665,501),radius=18,fill='#154F48')
+              d.text((91,447),sub,font=font(25,False),fill=white)
+              d.text((70,550),'profit-ryadom.com',font=font(24,False),fill=mint)
+              d.ellipse((739,195,1009,465),fill='#174F49',outline=gold,width=3)
+              d.ellipse((757,213,991,447),outline=line,width=2)
+              if kind=='check':
+                  d.rounded_rectangle((817,249,934,411),radius=15,fill='#D4E7D7',outline=gold,width=3)
+                  d.rounded_rectangle((842,235,909,264),radius=10,fill=gold)
+                  for y in (283,325,367):
+                      d.line((830,y+7,840,y+17,856,y-1),fill='#0B574A',width=6,joint='curve')
+                      d.line((870,y+7,918,y+7),fill='#76978B',width=4)
+              elif kind=='laptop':
+                  d.rounded_rectangle((792,265,956,376),radius=9,fill='#D4E7D7',outline=gold,width=3)
+                  d.rounded_rectangle((802,275,946,364),radius=5,fill='#103B38')
+                  d.polygon([(793,379),(954,379),(970,396),(778,396)],fill=gold)
+                  d.line((832,321,847,335,868,307),fill=gold,width=7,joint='curve')
+                  d.line((881,312,928,312),fill=mint,width=4)
+                  d.line((881,330,919,330),fill=mint,width=4)
+              else:
+                  d.rounded_rectangle((799,257,949,408),radius=14,fill='#D4E7D7',outline=gold,width=3)
+                  d.rounded_rectangle((799,257,949,294),radius=12,fill=gold)
+                  for x in (827,920): d.rounded_rectangle((x,244,x+9,276),radius=4,fill='#174F49')
+                  for x in (818,855,892):
+                      for y in (310,345,380):
+                          d.rounded_rectangle((x,y,x+21,y+15),radius=4,fill='#91B5A7')
+                  d.rounded_rectangle((855,345,876,360),radius=4,fill='#0B574A')
+              im.save(path,format='JPEG',quality=90,optimize=True)
+          photo_path = Path('/tmp/profit-telegram-card.jpg')
+          render(key, photo_path)
           if not send:
               print('Dry-run: Telegram connection and channel posting rights confirmed. Nothing sent.')
               raise SystemExit(0)
 
-          raise SystemExit('Publication paused: approved images required. Nothing sent.')
+          def send_photo():
+              boundary = uuid.uuid4().hex
+              body = bytearray()
+              for name, value in {'chat_id':channel, 'caption':message}.items():
+                  body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode('utf-8'))
+              body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="profit-card.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode('ascii'))
+              body.extend(photo_path.read_bytes())
+              body.extend(f'\r\n--{boundary}--\r\n'.encode('ascii'))
+              req = urllib.request.Request('https://api.telegram.org/bot'+token+'/sendPhoto', data=bytes(body), headers={'Content-Type':'multipart/form-data; boundary='+boundary}, method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      data=json.loads(response.read(1_000_000))
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f'Telegram sendPhoto HTTP {error.code}; reservation retained.') from None
+              except Exception:
+                  raise SystemExit('Telegram upload error; reservation retained.') from None
+              if not data.get('ok') or 'message_id' not in data.get('result',{}):
+                  raise SystemExit('Telegram did not confirm delivery; reservation retained.')
+              return data['result']
 
           def save_state(label):
               path.write_text(json.dumps(state, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
@@ -108,8 +184,8 @@ jobs:
           # Reserve before calling Telegram. An ambiguous timeout never causes an automatic duplicate.
           state[key] = {'status':'reserved', 'at':datetime.now(timezone.utc).isoformat()}
           save_state('Reserve Telegram editorial post '+key)
-          result = api('sendMessage', {'chat_id':channel, 'text':message, 'link_preview_options':{'is_disabled':True}})
+          result = send_photo()
           state[key] = {'status':'sent', 'at':datetime.now(timezone.utc).isoformat()}
           save_state('Record Telegram editorial post '+key)
-          print('Publication confirmed:', key)
+          print('Publication confirmed:', key, 'Telegram message ID:', result['message_id'])
           PY
