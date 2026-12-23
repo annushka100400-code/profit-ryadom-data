@@ -1,0 +1,113 @@
+name: ПРОФИТ РЯДОМ — Telegram
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Публиковать один пост (false — проверка без отправки)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '15 6 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profit-telegram-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.AUTO_TELEGRAM == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - name: Check and send one editorial post
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SEND: ${{ (github.event_name == 'schedule' && vars.AUTO_TELEGRAM == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, urllib.request, urllib.error
+          from pathlib import Path
+          from datetime import datetime, timezone
+
+          # Only our own original, non-advertising editorial material.
+          # Add new reviewed posts to this list with a unique, permanent ID.
+          queue = [
+              ('job-checklist-01', 'Ищете работу или подработку? 🐾\n\nПеред откликом задайте работодателю три вопроса:\n• Какой гарантированный оклад без премий?\n• Как оформляется работа и когда первая выплата?\n• Нужно ли покупать что-либо за свой счёт?\n\nНе переводите деньги за возможность трудоустроиться. Подборки вакансий и полезные материалы — на ПРОФИТ РЯДОМ.'),
+              ('remote-checklist-01', 'Удалёнка без неприятных сюрпризов 💻\n\nУточните до собеседования, что именно нужно делать, какой график, как оплачивается работа и кто предоставляет оборудование. Если вместо ответа требуют код из СМС или оплату за доступ к работе — остановитесь.\n\nБольше полезных советов и вакансии — на ПРОФИТ РЯДОМ.'),
+              ('shift-checklist-01', 'Подработка на несколько смен: что спросить заранее?\n\nУточните продолжительность смены, адрес, оплату за смену, порядок отмены и дату выплаты. Не путайте обещанный максимум с гарантированной оплатой.\n\nНайдите подходящий формат работы на ПРОФИТ РЯДОМ.')
+          ]
+          assert len({key for key, _ in queue}) == len(queue), 'Duplicate queue IDs'
+          path = Path('telegram-publication-state.json')
+          state = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+          if not isinstance(state, dict):
+              raise SystemExit('Invalid state; no publication.')
+          selected = next(((k, v) for k, v in queue if k not in state), None)
+          if not selected:
+              print('Queue exhausted; no publication.')
+              raise SystemExit(0)
+
+          token = os.environ.get('BOT_TOKEN', '')
+          send = os.environ.get('SEND', '').lower() == 'true'
+          channel = '@rabota_zdesss'
+          key, message = selected
+          message += '\n\nhttps://profit-ryadom.com/?utm_source=telegram&utm_medium=social&utm_campaign=editorial'
+          if len(message) > 4096:
+              raise SystemExit('Post is too long.')
+          print('Next editorial post ID:', key)
+          if not token:
+              if send:
+                  raise SystemExit('Telegram secret is missing; nothing sent.')
+              print('Dry-run: queue valid, Telegram secret not configured.')
+              raise SystemExit(0)
+          if not re.fullmatch(r'\d+:[A-Za-z0-9_-]+', token):
+              raise SystemExit('Invalid Telegram token format.')
+
+          def api(method, payload):
+              request = urllib.request.Request(
+                  'https://api.telegram.org/bot' + token + '/' + method,
+                  data=json.dumps(payload).encode('utf-8'),
+                  headers={'Content-Type': 'application/json'},
+                  method='POST')
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      data = json.loads(response.read(1_000_000))
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f'Telegram {method}: HTTP {error.code}; no automatic retry.') from None
+              except Exception:
+                  raise SystemExit(f'Telegram {method}: network or response error; no automatic retry.') from None
+              if not data.get('ok'):
+                  raise SystemExit(f'Telegram {method}: unsuccessful response.')
+              return data['result']
+
+          bot = api('getMe', {})
+          member = api('getChatMember', {'chat_id':channel, 'user_id':bot['id']})
+          if member.get('status') not in ('creator', 'administrator') or (member.get('status') == 'administrator' and not member.get('can_post_messages')):
+              raise SystemExit('Bot needs channel administrator permission to post.')
+          if not send:
+              print('Dry-run: Telegram connection and channel posting rights confirmed. Nothing sent.')
+              raise SystemExit(0)
+
+          def save_state(label):
+              path.write_text(json.dumps(state, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+              subprocess.run(['git','config','user.name','github-actions[bot]'], check=True)
+              subprocess.run(['git','config','user.email','41898282+github-actions[bot]@users.noreply.github.com'], check=True)
+              subprocess.run(['git','add','--',str(path)], check=True)
+              subprocess.run(['git','commit','-m',label], check=True)
+              subprocess.run(['git','push','origin','HEAD:main'], check=True)
+
+          # Reserve before calling Telegram. An ambiguous timeout never causes an automatic duplicate.
+          state[key] = {'status':'reserved', 'at':datetime.now(timezone.utc).isoformat()}
+          save_state('Reserve Telegram editorial post '+key)
+          result = api('sendMessage', {'chat_id':channel, 'text':message, 'link_preview_options':{'is_disabled':True}})
+          state[key] = {'status':'sent', 'at':datetime.now(timezone.utc).isoformat()}
+          save_state('Record Telegram editorial post '+key)
+          print('Publication confirmed:', key)
+          PY
