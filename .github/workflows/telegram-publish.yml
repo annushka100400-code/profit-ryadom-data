@@ -1,6 +1,9 @@
 name: ПРОФИТ РЯДОМ — Telegram
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/telegram-publish.yml']
   workflow_dispatch:
     inputs:
       publish:
@@ -19,7 +22,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.AUTO_TELEGRAM == 'true')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || vars.AUTO_TELEGRAM == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -63,10 +66,7 @@ jobs:
               raise SystemExit('Post is too long.')
           print('Next editorial post ID:', key)
           if not token:
-              if send:
-                  raise SystemExit('Telegram secret is missing; nothing sent.')
-              print('Dry-run: queue valid, Telegram secret not configured.')
-              raise SystemExit(0)
+              raise SystemExit('Telegram secret is missing; nothing sent.')
           if not re.fullmatch(r'\d+:[A-Za-z0-9_-]+', token):
               raise SystemExit('Invalid Telegram token format.')
 
@@ -94,6 +94,8 @@ jobs:
           if not send:
               print('Dry-run: Telegram connection and channel posting rights confirmed. Nothing sent.')
               raise SystemExit(0)
+
+          raise SystemExit('Publication paused: approved images required. Nothing sent.')
 
           def save_state(label):
               path.write_text(json.dumps(state, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
