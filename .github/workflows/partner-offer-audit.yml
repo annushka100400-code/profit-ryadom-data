@@ -1,0 +1,114 @@
+name: Контроль закрытых партнёрских офферов
+on:
+  schedule:
+    - cron: '35 3 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/partner-offer-audit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: partner-offer-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Проверить публичные страницы без рекламных переходов
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures
+          import os
+          import re
+          import sys
+          import urllib.request
+          from html.parser import HTMLParser
+          from urllib.parse import urlparse, parse_qs
+
+          BASE = "https://profit-ryadom.com"
+          PATHS = ["/", "/vacancies.html", "/remote.html", "/courier.html",
+                   "/international.html", "/vahta-pereezd.html", "/mts-operator.html"]
+          # Manual verified stop-list; update only after official partner confirmation.
+          # 24 Dec 2026: Pampadu 1534 (MTS operator) and 1109 (T-Bank jobs).
+          STOPPED_IDS = {"1534", "1109"}
+          STOPPED_ERIDS = {"2SDnjdhc8em", "2SDnjcbs16H"}
+
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.urls = []
+              def handle_starttag(self, tag, attrs):
+                  for key, value in attrs:
+                      if key == "href" and value:
+                          self.urls.append(value)
+
+          def audit(path):
+              req = urllib.request.Request(BASE + path, headers={
+                  "User-Agent": "ProfitRyadomOfferAudit/1.0 (website health check)",
+                  "Accept": "text/html",
+              })
+              with urllib.request.urlopen(req, timeout=25) as response:
+                  if urlparse(response.geturl()).hostname != "profit-ryadom.com":
+                      raise ValueError("unexpected redirect")
+                  raw = response.read(4_000_001)
+                  if len(raw) > 4_000_000:
+                      raise ValueError("page larger than audit limit")
+                  if "text/html" not in response.headers.get("Content-Type", "").lower():
+                      raise ValueError("not HTML")
+              html = raw.decode("utf-8")
+              if "ПРОФИТ РЯДОМ" not in html:
+                  raise ValueError("unexpected page content")
+              parser = Links()
+              parser.feed(html)
+              # Do not request tracking URLs (no artificial affiliate clicks).
+              hits = set()
+              for link in parser.urls:
+                  url = urlparse(link)
+                  if url.hostname != "trk.ppdu.ru":
+                      continue
+                  query = parse_qs(url.query)
+                  hits.update("offer " + x for x in set(query.get("oid", [])) & STOPPED_IDS)
+                  hits.update("expired ad " + x for x in set(query.get("erid", [])) & STOPPED_ERIDS)
+              # Carousel data can live inside inline scripts rather than anchors.
+              for ident in STOPPED_IDS:
+                  if re.search(r"\boid=" + re.escape(ident) + r"(?!\d)", html):
+                      hits.add("offer " + ident)
+              for erid in STOPPED_ERIDS:
+                  if erid in html:
+                      hits.add("expired ad " + erid)
+              if path == "/" and re.search(r'href=["\x27]/?mts-operator\.html', html):
+                  hits.add("old MTS link on homepage")
+              return sorted(hits)
+
+          failed = False
+          lines = ["## Проверка закрытых офферов", "",
+                   "Проверяются только публичные страницы проекта; это не автоматическое чтение каталога Pampadu.", ""]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+              futures = {path: executor.submit(audit, path) for path in PATHS}
+              for path, future in futures.items():
+                  try:
+                      hits = future.result()
+                      if hits:
+                          failed = True
+                          msg = "ОБНАРУЖЕНО: " + ", ".join(hits)
+                          print(f"::error::{path}: {msg}")
+                      else:
+                          msg = "Из известных закрытых офферов ничего не найдено"
+                          print(f"{path}: OK")
+                  except Exception as exc:
+                      failed = True
+                      msg = "Проверка не завершена: " + type(exc).__name__
+                      print(f"::warning::{path}: {msg}")
+                  lines.append(f"- `{path}`: {msg}")
+          lines += ["", "При ошибке ничего не изменяется на сайте и не публикуется в соцсетях.",
+                    "Новые статусы необходимо подтверждать по официальному источнику партнёра."]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("\n".join(lines) + "\n")
+          sys.exit(int(failed))
+          PY
