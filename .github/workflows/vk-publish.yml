@@ -99,6 +99,45 @@ jobs:
           photo=Path('/tmp/profit-vk-card.jpg')
           image.save(photo,format='JPEG',quality=90)
           print('Validated editorial card:',key)
+          # One-time RSS candidate. It cannot publish anything until enabled in VK.
+          # The API schedule remains locked until a confirmed manual API publication.
+          rss_dir=Path('vk-rss')
+          if event=='push' and not (rss_dir/'feed.xml').exists() and not state:
+              import shutil, xml.etree.ElementTree as ET
+              from email.utils import format_datetime
+              rss_dir.mkdir(exist_ok=True)
+              card=rss_dir/'vk-job-pay-01.jpg'
+              shutil.copyfile(photo,card)
+              raw='https://raw.githubusercontent.com/annushka100400-code/profit-ryadom-data/main/vk-rss/'
+              image_url=raw+card.name
+              link='https://profit-ryadom.com/?utm_source=vk&utm_medium=social&utm_campaign=editorial&utm_content='+key
+              media='http://search.yahoo.com/mrss/'
+              ET.register_namespace('media',media)
+              rss=ET.Element('rss',{'version':'2.0'})
+              channel=ET.SubElement(rss,'channel')
+              for tag,val in [('title','ПРОФИТ РЯДОМ'),('link','https://profit-ryadom.com/'),('description','Полезные советы о работе и личных финансах'),('language','ru')]:
+                  ET.SubElement(channel,tag).text=val
+              item=ET.SubElement(channel,'item')
+              for tag,val in [('title',' '.join(title)),('link',link),('pubDate',format_datetime(now())),('description','<p>'+body+'</p><p><img src="'+image_url+'" alt="'+' '.join(title)+'" /></p><p><a href="'+link+'">ПРОФИТ РЯДОМ</a></p>')]:
+                  ET.SubElement(item,tag).text=val
+              ET.SubElement(item,'guid',{'isPermaLink':'false'}).text=key
+              ET.SubElement(item,'enclosure',{'url':image_url,'type':'image/jpeg','length':str(card.stat().st_size)})
+              ET.SubElement(item,'{'+media+'}content',{'url':image_url,'medium':'image','type':'image/jpeg','width':'1080','height':'640'})
+              ET.SubElement(item,'{'+media+'}thumbnail',{'url':image_url})
+              ET.indent(rss,space='  ')
+              ET.ElementTree(rss).write(rss_dir/'feed.xml',encoding='utf-8',xml_declaration=True)
+              ET.parse(rss_dir/'feed.xml')
+              subprocess.run(['git','config','user.name','github-actions[bot]'],check=True)
+              subprocess.run(['git','config','user.email','41898282+github-actions[bot]@users.noreply.github.com'],check=True)
+              subprocess.run(['git','add','--','vk-rss/feed.xml',str(card)],check=True)
+              subprocess.run(['git','commit','-m','Prepare one illustrated VK RSS test item'],check=True)
+              for _ in range(3):
+                  if subprocess.run(['git','push','origin','HEAD:main']).returncode==0: break
+                  subprocess.run(['git','pull','--rebase','origin','main'],check=True)
+              else:
+                  raise SystemExit('RSS could not be saved.')
+              print('RSS test feed prepared: '+raw+'feed.xml')
+              raise SystemExit(0)
           if not token:
               if event=='push':
                   print('Local validation passed; VK_ACCESS_TOKEN not configured. Nothing sent.')
