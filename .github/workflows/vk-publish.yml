@@ -126,8 +126,25 @@ jobs:
                   raise SystemExit(method+': missing response.')
               return result['response']
 
-          api('wall.get',{'owner_id':OWNER,'count':1})
+          # Inspect community permissions independently of user-only wall methods.
+          if not send:
+              for method, params in [
+                  ('groups.getTokenPermissions', {}),
+                  ('photos.getWallUploadServer', {'group_id':GROUP}),
+                  ('wall.get', {'owner_id':OWNER,'count':1})
+              ]:
+                  try:
+                      reply=api(method,params)
+                      if method=='groups.getTokenPermissions' and isinstance(reply,dict):
+                          permissions=reply.get('permissions',[])
+                          names=[p.get('name') for p in permissions if isinstance(p,dict) and p.get('name') in ('wall','photos')]
+                          print('Community token accepted; wall/photos permissions:', ', '.join(names) or 'not reported')
+                      else:
+                          print(method+': access confirmed')
+                  except SystemExit as error:
+                      print(str(error))
           upload=api('photos.getWallUploadServer',{'group_id':GROUP})
+          api('wall.get',{'owner_id':OWNER,'count':1})
           url=upload.get('upload_url','')
           if urllib.parse.urlsplit(url).scheme!='https' or not urllib.parse.urlsplit(url).hostname:
               raise SystemExit('Invalid photo upload URL.')
