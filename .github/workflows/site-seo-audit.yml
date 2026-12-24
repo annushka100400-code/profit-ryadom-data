@@ -1,0 +1,225 @@
+name: Проверка поисковой готовности сайта
+on:
+  schedule:
+    - cron: '10 4 * * 1,4'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/site-seo-audit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profit-site-seo-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check sitemap robots canonical and domain migration
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures
+          import os
+          import sys
+          import urllib.request
+          import urllib.error
+          import urllib.parse
+          import urllib.robotparser
+          import xml.etree.ElementTree as ET
+          from html.parser import HTMLParser
+
+          DOMAIN='profit-ryadom.com'
+          OLD='profit-ryadom.tuqo.app'
+          BASE='https://'+DOMAIN
+          CORE=['/','/vacancies.html','/remote.html','/courier.html']
+          LIMIT=40
+          user_agent='ProfitRyadomSEOAudit/1.0'
+          class OwnedRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  u=urllib.parse.urlsplit(newurl)
+                  if u.scheme!='https' or u.hostname not in (DOMAIN,OLD) or u.username or u.password:
+                      raise ValueError('redirect outside permitted site')
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          def request(url, follow=True):
+              u=urllib.parse.urlsplit(url)
+              if u.scheme!='https' or u.hostname not in (DOMAIN,OLD) or u.username or u.password:
+                  raise ValueError('URL outside permitted site')
+              req=urllib.request.Request(url,headers={'User-Agent':user_agent,'Accept':'*/*'})
+              op=urllib.request.build_opener(OwnedRedirect() if follow else NoRedirect())
+              try:
+                  with op.open(req,timeout=18) as res:
+                      b=res.read(4_000_001)
+                      if len(b)>4_000_000: raise ValueError('response too large')
+                      return res.status,res.geturl(),res.headers,b
+              except urllib.error.HTTPError as error:
+                  return error.code,url,error.headers,b''
+          def own_url(url):
+              u=urllib.parse.urlsplit(url)
+              return u.scheme=='https' and u.netloc==DOMAIN and not u.fragment
+          def normalized(url):
+              u=urllib.parse.urlsplit(url)
+              return (u.scheme,u.netloc,u.path or '/',u.query)
+
+          findings=[]
+          details=[]
+          sitemap_pages=set()
+          def issue(msg):
+              findings.append(msg)
+              print('::warning::'+msg)
+          def safe_exception(exc):
+              return type(exc).__name__
+
+          seen=set()
+          def read_sitemap(url):
+              if not own_url(url):
+                  issue('Sitemap points outside the current domain: '+url)
+                  return
+              if url in seen: return
+              if len(seen)>=10:
+                  issue('Too many sitemap files for audit limit')
+                  return
+              seen.add(url)
+              code,end,headers,body=request(url)
+              if code!=200 or normalized(end)!=normalized(url):
+                  issue('Sitemap unavailable or redirected: '+url)
+                  return
+              root=ET.fromstring(body)
+              kind=root.tag.rsplit('}',1)[-1]
+              if kind=='sitemapindex':
+                  for e in root.findall('{*}sitemap/{*}loc'):
+                      read_sitemap((e.text or '').strip())
+              elif kind=='urlset':
+                  for e in root.findall('{*}url/{*}loc'):
+                      loc=(e.text or '').strip()
+                      if own_url(loc):
+                          sitemap_pages.add(loc)
+                      else:
+                          issue('Non-current or invalid sitemap URL: '+loc)
+              else:
+                  issue('Unexpected XML sitemap type')
+          try:
+              read_sitemap(BASE+'/sitemap.xml')
+              if not sitemap_pages: issue('No current-domain pages found in sitemap')
+              print('Sitemap current-domain pages:',len(sitemap_pages))
+          except Exception as exc:
+              issue('Sitemap check incomplete: '+safe_exception(exc))
+
+          robots=None
+          try:
+              code,url,headers,body=request(BASE+'/robots.txt')
+              if code!=200 or normalized(url)!=normalized(BASE+'/robots.txt'):
+                  issue('robots.txt unavailable or redirected')
+              else:
+                  raw=body.decode('utf-8-sig')
+                  if '<html' in raw[:500].lower() or '<!doctype' in raw[:500].lower():
+                      raise ValueError('robots returned HTML')
+                  directives=[line.split('#',1)[0].strip() for line in raw.splitlines()]
+                  maps=[line.split(':',1)[1].strip() for line in directives if line.lower().startswith('sitemap:')]
+                  if BASE+'/sitemap.xml' not in maps:
+                      issue('robots.txt does not declare current-domain sitemap.xml')
+                  if any(not own_url(m) for m in maps):
+                      issue('robots.txt declares sitemap outside current domain')
+                  robots=urllib.robotparser.RobotFileParser()
+                  robots.parse(directives)
+                  details.append('robots.txt: HTTP 200; Sitemap declarations: '+str(len(maps)))
+          except Exception as exc:
+              issue('robots.txt check incomplete: '+safe_exception(exc))
+
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.canon=[]
+                  self.meta=[]
+                  self.old_links=set()
+                  self.title=False
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='link' and 'canonical' in (a.get('rel') or '').lower().split():
+                      self.canon.append(a.get('href') or '')
+                  if tag=='meta' and (a.get('name') or '').lower() in ('robots','googlebot','yandex'):
+                      self.meta.append(a.get('content') or '')
+                  if tag=='title': self.title=True
+                  if tag=='a':
+                      link=a.get('href') or ''
+                      u=urllib.parse.urlsplit(link)
+                      if u.hostname==OLD:
+                          self.old_links.add(u.path or '/')
+
+          targets=list(dict.fromkeys([BASE+p for p in CORE]+sorted(sitemap_pages)))
+          if len(targets)>LIMIT:
+              details.append('Page sample limited to '+str(LIMIT)+' of '+str(len(targets))+' URLs.')
+          def page_check(url):
+              issues=[]
+              code,end,headers,body=request(url)
+              if code!=200:
+                  return url,['HTTP '+str(code)]
+              if normalized(end)!=normalized(url):
+                  issues.append('unexpected redirect to '+end)
+              if 'text/html' not in headers.get('Content-Type','').lower():
+                  return url,issues+['not HTML']
+              p=Page()
+              p.feed(body.decode('utf-8-sig'))
+              if len(p.canon)!=1 or not p.canon[0]:
+                  issues.append('missing or multiple canonical tags')
+              else:
+                  canonical=urllib.parse.urljoin(end,p.canon[0])
+                  if normalized(canonical)!=normalized(url):
+                      issues.append('canonical mismatch: '+canonical)
+                  elif not own_url(p.canon[0]):
+                      issues.append('canonical is not an absolute current-domain HTTPS URL')
+              directives=','.join(p.meta + headers.get_all('X-Robots-Tag',[])).lower()
+              tokens=directives.replace(':',' ').replace(',',' ').split()
+              if 'noindex' in tokens or 'none' in tokens:
+                  issues.append('noindex on expected indexable page')
+              if not p.title: issues.append('missing title')
+              if p.old_links: issues.append(str(len(p.old_links))+' old-domain internal links')
+              if robots:
+                  for bot in ('Googlebot','YandexBot'):
+                      if not robots.can_fetch(bot,url): issues.append('robots blocks '+bot)
+              return url,issues
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              futures={pool.submit(page_check,u):u for u in targets[:LIMIT]}
+              for future in concurrent.futures.as_completed(futures):
+                  url=futures[future]
+                  try:
+                      _, issues=future.result()
+                  except Exception as exc:
+                      issues=['page check incomplete: '+safe_exception(exc)]
+                  path=urllib.parse.urlsplit(url).path or '/'
+                  details.append(path+': '+('; '.join(issues) if issues else 'OK'))
+                  for problem in issues: issue(path+': '+problem)
+
+          # Check direct permanent redirects for core landing pages, never follow affiliate links.
+          for path in CORE:
+              try:
+                  code,_,headers,_=request('https://'+OLD+path,follow=False)
+                  dest=urllib.parse.urljoin('https://'+OLD+path,headers.get('Location',''))
+                  if code not in (301,308) or normalized(dest)!=normalized(BASE+path):
+                      issue('Old domain '+path+': expected direct permanent redirect; HTTP '+str(code)+
+                            (' to '+dest if code in (301,302,307,308) else ''))
+                  else:
+                      details.append('Old domain '+path+': permanent redirect OK')
+              except Exception as exc:
+                  issue('Old domain '+path+': redirect check incomplete: '+safe_exception(exc))
+
+          lines=['## Search readiness audit','',
+                 'Only technical checks. Actual Google/Yandex indexing and positions are not measured.',
+                 '', 'Sitemap URLs on current domain: '+str(len(sitemap_pages)),
+                 'Detected issues: '+str(len(findings)),'','### Results']
+          lines += ['- '+s for s in sorted(details)]
+          if findings:
+              lines += ['','### Needs attention']+['- '+s for s in findings]
+          lines += ['','Read-only; no website edits, deployments, or affiliate clicks.']
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as summary:
+              summary.write('\n'.join(lines)+'\n')
+          print('SEO audit issues:',len(findings))
+          sys.exit(int(bool(findings)))
+          PY
