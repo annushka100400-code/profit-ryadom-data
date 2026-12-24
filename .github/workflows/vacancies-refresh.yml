@@ -1,11 +1,6 @@
 name: Refresh public vacancies
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '17 3,11 * * *'
-  push:
-    paths:
-      - '.github/workflows/vacancies-refresh.yml'
 permissions:
   contents: write
 concurrency:
