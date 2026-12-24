@@ -1,0 +1,122 @@
+name: Refresh public vacancies
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3,11 * * *'
+  push:
+    paths:
+      - '.github/workflows/vacancies-refresh.yml'
+permissions:
+  contents: write
+concurrency:
+  group: public-vacancies
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and validate official vacancies
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, datetime as dt, re, html, pathlib, time
+          from urllib.request import Request, urlopen
+          from urllib.parse import urlencode, urlsplit
+          BASE = "https://opendata.trudvsem.ru/api/v1/vacancies"
+          now = dt.datetime.now(dt.timezone.utc)
+          cutoff = now - dt.timedelta(days=30)
+          risk = re.compile(r'предоплат|залог за|оплатить (?:обучение|доступ|ваканси|регистрац)|перевод(?:ить|ы) денег|при[её]м платежей на (?:личн|сво)|криптовалют|закладчик|обналич|выкуп товаров|оформление карт на себя|внес(?:ти|ение) депозит', re.I)
+          def clean(v):
+              if not isinstance(v, str): return ""
+              return " ".join(html.unescape(re.sub(r'<[^>]*>', ' ', v)).split())
+          def salary(v):
+              try: return max(0, int(float(v)))
+              except (TypeError, ValueError, OverflowError): return 0
+          def fetch(path, offset):
+              query = urlencode({"limit":100, "offset":offset, "modifiedFrom":cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")})
+              for attempt in range(3):
+                  try:
+                      with urlopen(Request(BASE+path+"?"+query, headers={"User-Agent":"ProfitRyadom/1.0 public vacancy index","Accept":"application/json"}),timeout=25) as response:
+                          u = urlsplit(response.geturl())
+                          if u.scheme != "https" or u.hostname != "opendata.trudvsem.ru":
+                              raise ValueError("Unexpected upstream redirect")
+                          raw = response.read(12_000_001)
+                      if len(raw)>12_000_000: raise ValueError("Response too large")
+                      payload = json.loads(raw)
+                      if str(payload.get("status")) != "200": raise ValueError("API status not 200")
+                      rows = payload["results"]["vacancies"]
+                      if not isinstance(rows,list): raise ValueError("Unexpected schema")
+                      return rows
+                  except Exception as exc:
+                      print(f"Source {path or 'Russia'} attempt {attempt+1}: {type(exc).__name__}: {str(exc)[:160]}", flush=True)
+                      if attempt==2: raise
+                      time.sleep(5*(attempt+1))
+          def normalize(row, scope):
+              if not isinstance(row, dict): return None
+              v = row.get("vacancy")
+              if not isinstance(v, dict): return None
+              company = v.get("company") or {}
+              region = v.get("region") or {}
+              if not isinstance(company,dict) or not isinstance(region,dict): return None
+              title, employer, area = map(clean, [v.get("job-name"),company.get("name"),region.get("name")])
+              source_id, link = clean(v.get("id")), clean(v.get("vac_url"))
+              if not all([title,employer,area,source_id,link]): return None
+              if scope=="perm" and "перм" not in area.casefold(): return None
+              u = urlsplit(link)
+              if u.scheme not in ("https","http") or u.hostname not in ("trudvsem.ru","www.trudvsem.ru") or u.username or u.password or not u.path.startswith("/vacancy/"):
+                  return None
+              link = "https://"+u.netloc+u.path
+              date = clean(v.get("creation-date"))
+              try: created = dt.date.fromisoformat(date[:10])
+              except ValueError: return None
+              if not cutoff.date() <= created <= now.date(): return None
+              lo,hi = salary(v.get("salary_min")),salary(v.get("salary_max"))
+              wage = clean(v.get("salary"))
+              if not (lo or hi) or not wage or (lo and hi and lo>hi): return None
+              duty = clean(v.get("duty"))
+              employment, schedule = clean(v.get("employment")),clean(v.get("schedule"))
+              if not (employment or schedule): return None
+              if risk.search(" ".join([title,employer,duty])): return None
+              return {"id":source_id,"title":title,"employer":employer,"region":area,
+                      "salary":wage,"salary_min":lo or None,"salary_max":hi or None,
+                      "employment":employment,"schedule":schedule,"published_date":created.isoformat(),
+                      "url":link,"source":"Работа России","affiliate":False}
+          results = {}
+          for scope,path in (("russia",""),("perm","/region/59")):
+              found = {}
+              count = 0
+              for page in range(3):
+                  rows = fetch(path,page)
+                  count += len(rows)
+                  for row in rows:
+                      item = normalize(row,scope)
+                      if item: found[item["id"]] = item
+                  if len(found)>=40 or len(rows)<100: break
+              items = sorted(found.values(),key=lambda x:(x["published_date"],x["id"]),reverse=True)[:40]
+              print(f"{scope}: source rows={count}, accepted={len(items)}",flush=True)
+              if not items: raise RuntimeError(f"No validated vacancies for {scope}; previous successful feed retained")
+              results[scope] = items
+          out = pathlib.Path("vacancies/public-jobs.json")
+          out.parent.mkdir(exist_ok=True)
+          payload = {"schema_version":1,"updated_at":now.isoformat(timespec="seconds"),
+                     "source":"Работа России — открытые данные","source_url":"https://trudvsem.ru/opendata",
+                     "kind":"public_non_affiliate","review":"Automatic preliminary filters; verify status and employer before applying",
+                     "counts":{k:len(v) for k,v in results.items()},"vacancies":results}
+          out.write_text(json.dumps(payload,ensure_ascii=False,indent=2)+"\n", encoding="utf-8")
+          print("Validated both feeds; ready to commit.")
+          PY
+      - name: Commit only validated public feed
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vacancies/public-jobs.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Refresh official public vacancies"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
