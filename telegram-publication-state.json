@@ -2,5 +2,9 @@
   "job-checklist-01": {
     "status": "sent",
     "at": "2026-12-23T21:14:44.762901+00:00"
+  },
+  "remote-checklist-01": {
+    "status": "reserved",
+    "at": "2026-12-24T12:32:39.961235+00:00"
   }
 }
