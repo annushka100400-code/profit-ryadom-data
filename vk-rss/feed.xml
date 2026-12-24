@@ -1,0 +1,19 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title>ПРОФИТ РЯДОМ</title>
+    <link>https://profit-ryadom.com/</link>
+    <description>Полезные советы о работе и личных финансах</description>
+    <language>ru</language>
+    <item>
+      <title>Как проверить обещанную зарплату?</title>
+      <link>https://profit-ryadom.com/?utm_source=vk&amp;utm_medium=social&amp;utm_campaign=editorial&amp;utm_content=vk-job-pay-01</link>
+      <pubDate>Thu, 24 Dec 2026 13:22:16 +0000</pubDate>
+      <description>&lt;p&gt;В объявлении указано «до 80 000 ₽». Это не обязательно гарантированная зарплата. До отклика уточните оклад без премий, график, оплату испытательного срока и дату первой выплаты. Сравнивайте предложения по реальным условиям, а не только по максимальной сумме.&lt;/p&gt;&lt;p&gt;&lt;img src="https://raw.githubusercontent.com/annushka100400-code/profit-ryadom-data/main/vk-rss/vk-job-pay-01.jpg" alt="Как проверить обещанную зарплату?" /&gt;&lt;/p&gt;&lt;p&gt;&lt;a href="https://profit-ryadom.com/?utm_source=vk&amp;utm_medium=social&amp;utm_campaign=editorial&amp;utm_content=vk-job-pay-01"&gt;ПРОФИТ РЯДОМ&lt;/a&gt;&lt;/p&gt;</description>
+      <guid isPermaLink="false">vk-job-pay-01</guid>
+      <enclosure url="https://raw.githubusercontent.com/annushka100400-code/profit-ryadom-data/main/vk-rss/vk-job-pay-01.jpg" type="image/jpeg" length="69898" />
+      <media:content url="https://raw.githubusercontent.com/annushka100400-code/profit-ryadom-data/main/vk-rss/vk-job-pay-01.jpg" medium="image" type="image/jpeg" width="1080" height="640" />
+      <media:thumbnail url="https://raw.githubusercontent.com/annushka100400-code/profit-ryadom-data/main/vk-rss/vk-job-pay-01.jpg" />
+    </item>
+  </channel>
+</rss>
