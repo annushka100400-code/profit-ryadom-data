@@ -1,0 +1,170 @@
+name: ПРОФИТ РЯДОМ — ВКонтакте
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vk-publish.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Опубликовать один пост (false — проверка без публикации)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '37 6 * * *'
+    - cron: '47 9 * * *'
+    - cron: '17 13 * * *'
+
+permissions:
+  contents: write
+concurrency:
+  group: profit-vk-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - run: python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+      - name: Validate or publish one editorial card
+        env:
+          VK_TOKEN: ${{ secrets.VK_ACCESS_TOKEN }}
+          VK_SEND: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+          VK_EVENT: ${{ github.event_name }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, urllib.request, urllib.parse, uuid
+          from pathlib import Path
+          from datetime import datetime, timezone, timedelta
+          from zoneinfo import ZoneInfo
+          from PIL import Image, ImageDraw, ImageFont
+
+          GROUP=240748878
+          OWNER=-GROUP
+          VERSION='5.199'
+          queue=[
+              ('vk-job-pay-01', 'РАБОТА БЕЗ СЮРПРИЗОВ', ['Как проверить', 'обещанную зарплату?'], 'Спросите про оклад и премии', 'В объявлении указано «до 80 000 ₽». Это не обязательно гарантированная зарплата. До отклика уточните оклад без премий, график, оплату испытательного срока и дату первой выплаты. Сравнивайте предложения по реальным условиям, а не только по максимальной сумме.'),
+              ('vk-remote-safe-01', 'БЕЗОПАСНАЯ УДАЛЁНКА', ['Удалённая работа:', 'что проверить?'], 'Не переводите деньги за работу', 'Перед началом удалённой работы проверьте название компании, обязанности, оплату и способ оформления. Не передавайте коды из СМС, не покупайте доступ к вакансии и не принимайте чужие деньги на свою карту. Если просят сделать это — откажитесь.'),
+              ('vk-shift-value-01', 'ПОДРАБОТКА', ['Смена или', 'почасовая оплата?'], 'Учитывайте дорогу и расходы', 'Сравнивая две подработки, посчитайте оплату за час с учётом времени на дорогу и расходов на проезд. Уточните адрес, длительность смены, порядок отмены и дату выплаты. Небольшая, но близкая к дому смена иногда оказывается выгоднее.')
+          ]
+          assert len({p[0] for p in queue})==len(queue)
+          state_path=Path('vk-publication-state.json')
+          state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {}
+          if not isinstance(state,dict) or any(not isinstance(x,dict) or x.get('status') not in ('reserved','sent') for x in state.values()):
+              raise SystemExit('Invalid state; no publication.')
+          def day(dt):
+              return (dt.astimezone(ZoneInfo('Asia/Yekaterinburg'))-timedelta(hours=6)).date()
+          now=lambda:datetime.now(timezone.utc)
+          event=os.environ.get('VK_EVENT','')
+          send=os.environ.get('VK_SEND','').lower()=='true'
+          token=os.environ.get('VK_TOKEN','').strip()
+
+          if any(v['status']=='reserved' for v in state.values()):
+              raise SystemExit('Unconfirmed prior delivery: inspect VK wall before releasing reservation.')
+          # Scheduling starts only after the first manually initiated, confirmed post.
+          if event=='schedule' and not any(v['status']=='sent' for v in state.values()):
+              print('Awaiting first confirmed manual publication.')
+              raise SystemExit(0)
+          if send and any(v['status']=='sent' and day(datetime.fromisoformat(v['at']))>=day(now()) for v in state.values()):
+              print('Already published today.')
+              raise SystemExit(0)
+          post=next((x for x in queue if x[0] not in state),None)
+          if not post:
+              print('Editorial queue exhausted; nothing sent.')
+              raise SystemExit(0)
+          key,kicker,title,subtitle,body=post
+          message=title[0]+' '+title[1]+'\n\n'+body+'\n\nhttps://profit-ryadom.com/?utm_source=vk&utm_medium=social&utm_campaign=editorial'
+
+          def font(size,bold=True):
+              return ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans'+('-Bold.ttf' if bold else '.ttf'),size)
+          image=Image.new('RGB',(1080,640),'#083732')
+          d=ImageDraw.Draw(image)
+          d.rounded_rectangle((36,36,1044,604),radius=30,outline='#45877A',width=3)
+          d.text((70,74),'ПРОФИТ РЯДОМ',font=font(29),fill='#F3CD78')
+          d.line((70,130,1010,130),fill='#45877A',width=2)
+          d.text((70,173),kicker,font=font(25),fill='#A2D8C6')
+          for i,line in enumerate(title):
+              size=64
+              while d.textlength(line,font=font(size))>930: size-=1
+              d.text((70,235+i*86),line,font=font(size),fill='#FFF9E9')
+          d.rounded_rectangle((70,440,1010,510),radius=18,fill='#15594E')
+          d.text((90,458),subtitle,font=font(28,False),fill='#FFF9E9')
+          d.text((70,550),'profit-ryadom.com',font=font(25,False),fill='#A2D8C6')
+          photo=Path('/tmp/profit-vk-card.jpg')
+          image.save(photo,format='JPEG',quality=90)
+          print('Validated editorial card:',key)
+          if not token:
+              if event=='push':
+                  print('Local validation passed; VK_ACCESS_TOKEN not configured. Nothing sent.')
+                  raise SystemExit(0)
+              raise SystemExit('VK_ACCESS_TOKEN missing; nothing sent.')
+
+          def request_json(req,operation):
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as response:
+                      data=json.loads(response.read(2_000_000))
+              except Exception:
+                  raise SystemExit(operation+': network or response error; no retry.') from None
+              if not isinstance(data,dict):
+                  raise SystemExit(operation+': invalid response.')
+              return data
+
+          def api(method,params):
+              data=urllib.parse.urlencode(dict(params,access_token=token,v=VERSION)).encode()
+              req=urllib.request.Request('https://api.vk.com/method/'+method,data=data,method='POST',headers={'Content-Type':'application/x-www-form-urlencoded'})
+              result=request_json(req,method)
+              if 'error' in result:
+                  code=result['error'].get('error_code')
+                  raise SystemExit(method+': VK API error code '+str(code if isinstance(code,int) else 'unknown')+'; no retry.')
+              if 'response' not in result:
+                  raise SystemExit(method+': missing response.')
+              return result['response']
+
+          api('wall.get',{'owner_id':OWNER,'count':1})
+          upload=api('photos.getWallUploadServer',{'group_id':GROUP})
+          url=upload.get('upload_url','')
+          if urllib.parse.urlsplit(url).scheme!='https' or not urllib.parse.urlsplit(url).hostname:
+              raise SystemExit('Invalid photo upload URL.')
+          print('VK wall read and photo upload authorization confirmed.')
+          if not send:
+              print('Dry-run only. Nothing uploaded or published.')
+              raise SystemExit(0)
+
+          def save_state(label):
+              state_path.write_text(json.dumps(state,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+              subprocess.run(['git','config','user.name','github-actions[bot]'],check=True)
+              subprocess.run(['git','config','user.email','41898282+github-actions[bot]@users.noreply.github.com'],check=True)
+              subprocess.run(['git','add','--',str(state_path)],check=True)
+              subprocess.run(['git','commit','-m',label],check=True)
+              for _ in range(3):
+                  if subprocess.run(['git','push','origin','HEAD:main']).returncode==0: return
+                  subprocess.run(['git','pull','--rebase','origin','main'],check=True)
+              raise SystemExit('Could not persist state; no further sends.')
+
+          # Reserve before any external write. Ambiguous results never auto-retry.
+          state[key]={'status':'reserved','at':now().isoformat()}
+          save_state('Reserve VK editorial post '+key)
+          boundary=uuid.uuid4().hex
+          payload=(('--'+boundary+'\r\nContent-Disposition: form-data; name="photo"; filename="profit-card.jpg"\r\nContent-Type: image/jpeg\r\n\r\n').encode()+photo.read_bytes()+('\r\n--'+boundary+'--\r\n').encode())
+          uploaded=request_json(urllib.request.Request(url,data=payload,method='POST',headers={'Content-Type':'multipart/form-data; boundary='+boundary}),'Photo upload')
+          if not all(k in uploaded for k in ('server','photo','hash')):
+              raise SystemExit('Photo upload not confirmed; reservation retained.')
+          saved=api('photos.saveWallPhoto',{'group_id':GROUP,'server':uploaded['server'],'photo':uploaded['photo'],'hash':uploaded['hash']})
+          if not isinstance(saved,list) or not saved:
+              raise SystemExit('Photo save not confirmed; reservation retained.')
+          item=saved[0]
+          attachment='photo'+str(int(item['owner_id']))+'_'+str(int(item['id']))
+          posted=api('wall.post',{'owner_id':OWNER,'from_group':1,'message':message,'attachments':attachment})
+          post_id=posted.get('post_id')
+          if not isinstance(post_id,int) or post_id<=0:
+              raise SystemExit('VK did not confirm publication; reservation retained.')
+          state[key]={'status':'sent','at':now().isoformat(),'post_id':post_id}
+          save_state('Record VK editorial post '+key)
+          print('VK confirmed publication: https://vk.ru/wall'+str(OWNER)+'_'+str(post_id))
+          PY
