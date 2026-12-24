@@ -10,6 +10,11 @@ on:
         description: 'Публиковать один пост (false — проверка без отправки)'
         type: boolean
         default: false
+      post_id:
+        description: 'ID готового поста (пусто — обычная дневная очередь; ID — ручная публикация без повторов)'
+        type: string
+        required: false
+        default: ''
   schedule:
     - cron: '17 6 * * *'
     - cron: '37 8 * * *'
@@ -37,6 +42,7 @@ jobs:
       - name: Check and send one editorial post
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          POST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.post_id || '' }}
           SEND: ${{ (github.event_name == 'schedule') || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Recover daily Telegram publisher') }}
         shell: bash
         run: |
@@ -49,6 +55,7 @@ jobs:
           # Only our own original, non-advertising editorial material.
           # Add new reviewed posts to this list with a unique, permanent ID.
           queue = [
+              ("holiday-emerald-20261225", "🎄 Дополнительный заработок на новогодних каникулах\n\nХотите выбрать несколько оплачиваемых смен на праздниках? Сравните условия, время на дорогу, затраты и порядок выплат. В нашей статье — практические советы, как найти подходящий вариант и избежать сомнительных предложений.\n\nЧитайте на ПРОФИТ РЯДОМ:"),
               ('job-checklist-01', 'Ищете работу или подработку? 🐾\n\nПеред откликом задайте работодателю три вопроса:\n• Какой гарантированный оклад без премий?\n• Как оформляется работа и когда первая выплата?\n• Нужно ли покупать что-либо за свой счёт?\n\nНе переводите деньги за возможность трудоустроиться. Подборки вакансий и полезные материалы — на ПРОФИТ РЯДОМ.'),
               ('remote-checklist-01', 'Удалёнка без неприятных сюрпризов 💻\n\nУточните до собеседования, что именно нужно делать, какой график, как оплачивается работа и кто предоставляет оборудование. Если вместо ответа требуют код из СМС или оплату за доступ к работе — остановитесь.\n\nБольше полезных советов и вакансии — на ПРОФИТ РЯДОМ.'),
               ('shift-checklist-01', 'Подработка на несколько смен: что спросить заранее?\n\nУточните продолжительность смены, адрес, оплату за смену, порядок отмены и дату выплаты. Не путайте обещанный максимум с гарантированной оплатой.\n\nНайдите подходящий формат работы на ПРОФИТ РЯДОМ.'),
@@ -71,10 +78,20 @@ jobs:
           if any(v.get('status') == 'reserved' for v in state.values()):
               raise SystemExit('Unconfirmed prior delivery; check channel before sending again.')
           today = editorial_day(datetime.now(timezone.utc))
-          if any(v.get('status') == 'sent' and editorial_day(datetime.fromisoformat(v['at'])) >= today for v in state.values()):
-              print('Daily post already sent; no duplicate.')
-              raise SystemExit(0)
-          selected = next(((k, v) for k, v in queue if k not in state), None)
+          manual_key = os.environ.get('POST_ID', '').strip()
+          if manual_key:
+              if manual_key not in dict(queue):
+                  raise SystemExit('Unknown reviewed post ID; nothing sent.')
+              if manual_key in state:
+                  print('This post has already been sent or reserved; no duplicate.')
+                  raise SystemExit(0)
+              selected = (manual_key, dict(queue)[manual_key])
+          else:
+              if any(v.get('status') == 'sent' and v.get('mode', 'automatic') != 'manual' and editorial_day(datetime.fromisoformat(v['at'])) >= today for v in state.values()):
+                  print('Daily automatic post already sent; no duplicate.')
+                  raise SystemExit(0)
+              selected = next(((k, v) for k, v in queue if k not in state), None)
+          mode = 'manual' if manual_key else 'automatic'
           if not selected:
               print('Queue exhausted; no publication.')
               raise SystemExit(0)
@@ -83,7 +100,8 @@ jobs:
           send = os.environ.get('SEND', '').lower() == 'true'
           channel = '@rabota_zdesss'
           key, message = selected
-          message += '\n\nhttps://profit-ryadom.com/?utm_source=telegram&utm_medium=social&utm_campaign=editorial'
+          route = '/podrabotka-na-novogodnie-kanikuly.html' if key == 'holiday-emerald-20261225' else '/'
+          message += '\n\nhttps://profit-ryadom.com'+route+'?utm_source=telegram&utm_medium=social&utm_campaign=editorial&utm_content='+key
           if len(message) > 1024:
               raise SystemExit('Post is too long.')
           print('Next editorial post ID:', key)
@@ -174,7 +192,14 @@ jobs:
                   d.rounded_rectangle((855,345,876,360),radius=4,fill='#0B574A')
               im.save(path,format='JPEG',quality=90,optimize=True)
           photo_path = Path('/tmp/profit-telegram-card.jpg')
-          render(key, photo_path)
+          if key == 'holiday-emerald-20261225':
+              photo_path = Path('vk-rss/holiday-emerald-20261225.jpg')
+              if not photo_path.is_file():
+                  raise SystemExit('Approved emerald Santa artwork missing; nothing sent.')
+              with Image.open(photo_path) as check:
+                  check.verify()
+          else:
+              render(key, photo_path)
           if not send:
               print('Dry-run: Telegram connection and channel posting rights confirmed. Nothing sent.')
               raise SystemExit(0)
@@ -212,10 +237,10 @@ jobs:
               raise SystemExit('Unable to persist publication state; no further sends.')
 
           # Reserve before calling Telegram. An ambiguous timeout never causes an automatic duplicate.
-          state[key] = {'status':'reserved', 'at':datetime.now(timezone.utc).isoformat()}
+          state[key] = {'status':'reserved', 'mode':mode, 'at':datetime.now(timezone.utc).isoformat()}
           save_state('Reserve Telegram editorial post '+key)
           result = send_photo()
-          state[key] = {'status':'sent', 'at':datetime.now(timezone.utc).isoformat(), 'message_id':result['message_id']}
+          state[key] = {'status':'sent', 'mode':mode, 'at':datetime.now(timezone.utc).isoformat(), 'message_id':result['message_id']}
           save_state('Record Telegram editorial post '+key)
           print('Publication confirmed:', key, 'Telegram message ID:', result['message_id'])
           PY
