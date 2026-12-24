@@ -44,6 +44,7 @@ jobs:
           # Editorial posts link only to existing commercial sections of our site.
           # No direct product offers until current status and platform permissions are verified.
           posts = [
+              ("holiday-emerald-20261225",'НОВОГОДНИЕ КАНИКУЛЫ',"Дополнительный заработок на новогодних каникулах",'Как выбрать подходящую смену',"🎄 Дополнительный заработок на новогодних каникулах: как выбрать подходящие смены, учесть время на дорогу и расходы, проверить условия и избежать сомнительных предложений. Подготовили практическое руководство на ПРОФИТ РЯДОМ.",'/podrabotka-na-novogodnie-kanikuly.html','Читать статью','calendar','#282544','#F8CB72','#FFF9EA','#514575'),
               ('vk-holiday-shift-02','ПОДРАБОТКА К ПРАЗДНИКАМ','Как выбрать|выгодную смену?','Учитывайте дорогу и расходы','Если ищете подработку перед Новым годом, сравните оплату за час, время в дороге и затраты на проезд. Уточните дату выплаты, порядок отмены смены и возможность выбрать график. Не платите за возможность начать работу.','/vacancies.html','Посмотреть варианты работы','calendar','#282544','#F8CB72','#FFF9EA','#514575'),
               ('vk-remote-safe-02','УДАЛЁННАЯ РАБОТА','Работа из дома:|проверьте условия','Без взносов за трудоустройство','До отклика на удалённую вакансию уточните обязанности, фиксированную оплату, оформление договора и требования к технике. Не покупайте доступ к вакансии и не переводите чужие деньги через свою карту.','/remote.html','Смотреть удалённые вакансии','laptop','#E7EFF7','#175C88','#142842','#C3D9EB'),
               ('vk-courier-02','ДОСТАВКА И ПОДРАБОТКА','Курьерская|работа: что узнать?','График, маршрут, расходы','Спросите, где начинается смена, как считаются заказы и ожидание, кто оплачивает транспорт и экипировку, когда перечисляют заработок. Сравните условия разных предложений до отклика.','/courier.html','Смотреть варианты доставки','parcel','#F8E4CF','#A84824','#492D24','#ECC1A0'),
@@ -81,6 +82,19 @@ jobs:
 
           def render(p,path):
               key,kicker,title,note,body,route,cta,icon,bg,a,ink,panel=p
+              if key == 'holiday-emerald-20261225':
+                  from io import BytesIO
+                  from PIL import ImageOps
+                  req=urllib.request.Request('https://profit-ryadom.com/assets/holiday-emerald-santa-20261225.png',headers={'User-Agent':'ProfitRyadomRSS/1.0'})
+                  with urllib.request.urlopen(req,timeout=20) as res:
+                      if res.status!=200 or urllib.parse.urlsplit(res.geturl()).hostname!='profit-ryadom.com': raise SystemExit('Holiday artwork unavailable.')
+                      data=res.read(12000001)
+                  if len(data)>12000000: raise SystemExit('Holiday artwork too large.')
+                  with Image.open(BytesIO(data)) as original:
+                      im=ImageOps.contain(original.convert('RGB'),(1080,1080))
+                      im.save(path,format='JPEG',quality=92)
+                  with Image.open(path) as check: check.verify()
+                  return
               im=Image.new('RGB',(1080,640),bg)
               d=ImageDraw.Draw(im)
               d.rounded_rectangle((690,34,1046,606),radius=38,fill=panel)
@@ -132,7 +146,7 @@ jobs:
 
           def destination(p):
               route=p[5]
-              if route not in ('/vacancies.html','/remote.html','/courier.html'):
+              if route not in ('/vacancies.html','/remote.html','/courier.html','/podrabotka-na-novogodnie-kanikuly.html'):
                   raise SystemExit('Unexpected destination.')
               url='https://profit-ryadom.com'+route
               req=urllib.request.Request(url,headers={'User-Agent':'ProfitRyadomRSS/1.0'})
@@ -161,7 +175,8 @@ jobs:
                   ET.SubElement(item,tag).text=val
               ET.SubElement(item,'guid',{'isPermaLink':'false'}).text=p[0]
               ET.SubElement(item,'enclosure',{'url':image_url,'type':'image/jpeg','length':str(photo.stat().st_size)})
-              ET.SubElement(item,'{'+media+'}content',{'url':image_url,'medium':'image','type':'image/jpeg','width':'1080','height':'640'})
+              with Image.open(photo) as img: width,height=img.size
+              ET.SubElement(item,'{'+media+'}content',{'url':image_url,'medium':'image','type':'image/jpeg','width':str(width),'height':str(height)})
               ET.SubElement(item,'{'+media+'}thumbnail',{'url':image_url})
               channel.insert(list(channel).index(previous[0]),item)
               ET.indent(tree,space='  ')
