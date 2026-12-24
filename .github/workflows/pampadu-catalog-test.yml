@@ -1,0 +1,68 @@
+name: Pampadu — тест доступа к каталогу
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pampadu-catalog-test
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Проверить каталог без публикации данных
+        env:
+          PAMPADU_ACCESS_TOKEN: ${{ secrets.PAMPADU_ACCESS_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.request
+          import urllib.error
+
+          def fail(message):
+              print("::error::" + message)
+              sys.exit(1)
+
+          token = os.environ.get("PAMPADU_ACCESS_TOKEN", "").strip()
+          if not token:
+              fail("PAMPADU_ACCESS_TOKEN not configured")
+          # Never forward the bearer token to another endpoint via a redirect.
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          request = urllib.request.Request(
+              "https://finoffers.pampadu.ru/api/clientData/Offers",
+              headers={"Authorization": "Bearer " + token,
+                       "Accept": "application/json"},
+              method="GET",
+          )
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as resp:
+                  raw = resp.read(20_000_001)
+              if len(raw) > 20_000_000:
+                  fail("Response exceeded size limit")
+              offers = json.loads(raw)
+          except urllib.error.HTTPError as error:
+              fail("Pampadu returned HTTP " + str(error.code))
+          except Exception:
+              fail("Catalog API request or JSON decoding failed")
+          if not isinstance(offers, list) or not offers:
+              fail("Empty or unexpected catalog; no offers can be marked closed")
+          required = {"id", "title", "isActive", "category", "trafficTypes", "urls", "commission"}
+          if any(not isinstance(offer, dict) or not required.issubset(offer) for offer in offers):
+              fail("Catalog fields differ from the documented API schema")
+          # No raw response, URLs, token, accounting data, or offer-specific data in
+          # public logs, repository files, artifacts, or workflow summary.
+          print("Authenticated catalog request and schema validation succeeded.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## Pampadu catalog connection\n\n"
+                            "Authenticated catalog response received; documented fields verified.\n\n"
+                            "No offer data published. No website or social media changes.\n")
+          PY
