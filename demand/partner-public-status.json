@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "checked_at_date": "2026-12-24",
+  "scope": "Public catalogue observations only; not account approval or publication permission",
+  "sources": [
+    {
+      "url": "https://leads.su/offer-catalog/hr-offers",
+      "type": "public_offer_catalog"
+    },
+    {
+      "url": "https://pampadu.ru/tools/tovarnye-fidy/",
+      "type": "public_documentation",
+      "observation": "Automatically refreshed YML product feeds for shops are documented; HR feed not established by this resource."
+    }
+  ],
+  "offers": [
+    {
+      "id": "leads-10818",
+      "name": "ВкусВилл HR",
+      "source": "LEADS.SU",
+      "url": "https://leads.su/offers/10818",
+      "status": "public_connect_button",
+      "public_note": "Выход на работу; SEO и группы в соцсетях указаны",
+      "date_checked": "2026-12-24"
+    },
+    {
+      "id": "leads-10144",
+      "name": "Самокат HR",
+      "source": "LEADS.SU",
+      "url": "https://leads.su/offers/10144",
+      "status": "public_connect_button",
+      "public_note": "Подтверждённая анкета или договор; предварительное согласование и KPI",
+      "date_checked": "2026-12-24"
+    },
+    {
+      "id": "leads-11338",
+      "name": "Альфа-Банк HR",
+      "source": "LEADS.SU",
+      "url": "https://leads.su/offers/11338",
+      "status": "public_connect_button",
+      "public_note": "Предварительное одобрение или выход на работу; SEO и группы в соцсетях указаны",
+      "date_checked": "2026-12-24"
+    },
+    {
+      "id": "leads-9763",
+      "name": "Яндекс.Еда HR",
+      "source": "LEADS.SU",
+      "url": "https://leads.su/offers/9763",
+      "status": "public_connect_button",
+      "public_note": "Оплата за заказы с пятого; размещение только после согласования",
+      "date_checked": "2026-12-24"
+    },
+    {
+      "id": "leads-982",
+      "name": "Т-Банк HR",
+      "source": "LEADS.SU",
+      "url": "https://leads.su/offers/982",
+      "status": "public_inactive",
+      "public_note": "Карточка сообщает, что оффер не активен",
+      "date_checked": "2026-12-24"
+    },
+    {
+      "id": "leads-10963",
+      "name": "Onecta HR",
+      "source": "LEADS.SU",
+      "url": "https://leads.su/offers/10963",
+      "status": "public_inactive",
+      "public_note": "Карточка сообщает, что оффер не активен",
+      "date_checked": "2026-12-24"
+    },
+    {
+      "id": "leads-11307",
+      "name": "Яндекс HR Поддержка VIP RU",
+      "source": "LEADS.SU",
+      "url": "https://leads.su/offers/11307",
+      "status": "public_inactive",
+      "public_note": "Карточка сообщает, что оффер не активен",
+      "date_checked": "2026-12-24"
+    },
+    {
+      "id": "leads-11645",
+      "name": "Яндекс.Оператор КЦ HR",
+      "source": "LEADS.SU",
+      "url": "https://leads.su/offers/11645",
+      "status": "public_inactive",
+      "public_note": "Карточка сообщает, что оффер не активен",
+      "date_checked": "2026-12-24"
+    }
+  ]
+}
