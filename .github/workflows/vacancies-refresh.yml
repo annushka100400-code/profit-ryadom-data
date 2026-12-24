@@ -22,6 +22,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, datetime as dt, re, html, pathlib, time
+          from concurrent.futures import ThreadPoolExecutor
           from urllib.request import Request, urlopen
           from urllib.parse import urlencode, urlsplit
           BASE = "https://opendata.trudvsem.ru/api/v1/vacancies"
@@ -35,10 +36,10 @@ jobs:
               try: return max(0, int(float(v)))
               except (TypeError, ValueError, OverflowError): return 0
           def fetch(path, offset):
-              query = urlencode({"limit":100, "offset":offset, "modifiedFrom":cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")})
-              for attempt in range(3):
+              query = urlencode({"limit":25, "offset":offset, "modifiedFrom":(now-dt.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+              for attempt in range(2):
                   try:
-                      with urlopen(Request(BASE+path+"?"+query, headers={"User-Agent":"ProfitRyadom/1.0 public vacancy index","Accept":"application/json"}),timeout=25) as response:
+                      with urlopen(Request(BASE+path+"?"+query, headers={"User-Agent":"ProfitRyadom/1.0 public vacancy index","Accept":"application/json"}),timeout=18) as response:
                           u = urlsplit(response.geturl())
                           if u.scheme != "https" or u.hostname != "opendata.trudvsem.ru":
                               raise ValueError("Unexpected upstream redirect")
@@ -51,7 +52,7 @@ jobs:
                       return rows
                   except Exception as exc:
                       print(f"Source {path or 'Russia'} attempt {attempt+1}: {type(exc).__name__}: {str(exc)[:160]}", flush=True)
-                      if attempt==2: raise
+                      if attempt==1: raise
                       time.sleep(5*(attempt+1))
           def normalize(row, scope):
               if not isinstance(row, dict): return None
@@ -83,29 +84,43 @@ jobs:
                       "salary":wage,"salary_min":lo or None,"salary_max":hi or None,
                       "employment":employment,"schedule":schedule,"published_date":created.isoformat(),
                       "url":link,"source":"Работа России","affiliate":False}
-          results = {}
-          for scope,path in (("russia",""),("perm","/region/59")):
+          def collect(scope,path):
               found = {}
               count = 0
-              for page in range(3):
+              for page in range(2):
                   rows = fetch(path,page)
                   count += len(rows)
                   for row in rows:
                       item = normalize(row,scope)
                       if item: found[item["id"]] = item
-                  if len(found)>=40 or len(rows)<100: break
+                  if len(found)>=25 or len(rows)<25: break
               items = sorted(found.values(),key=lambda x:(x["published_date"],x["id"]),reverse=True)[:40]
               print(f"{scope}: source rows={count}, accepted={len(items)}",flush=True)
-              if not items: raise RuntimeError(f"No validated vacancies for {scope}; previous successful feed retained")
-              results[scope] = items
+              if not items: raise RuntimeError(f"No validated vacancies for {scope}")
+              return items
+          results, states = {}, {}
           out = pathlib.Path("vacancies/public-jobs.json")
+          old = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              futures = {scope:pool.submit(collect,scope,path) for scope,path in (("russia",""),("perm","/region/59"))}
+              for scope,future in futures.items():
+                  try:
+                      results[scope] = future.result()
+                      states[scope] = {"status":"ok","updated_at":now.isoformat(timespec="seconds")}
+                  except Exception as exc:
+                      print(f"{scope}: unavailable ({type(exc).__name__}); preserving previous successful data if present",flush=True)
+                      if scope in old.get("vacancies",{}):
+                          results[scope] = old["vacancies"][scope]
+                      states[scope] = {"status":"stale" if scope in results else "unavailable","updated_at":old.get("scopes",{}).get(scope,{}).get("updated_at")}
+          if not any(x["status"]=="ok" for x in states.values()):
+              raise RuntimeError("Both official sources unavailable; no feed overwritten")
           out.parent.mkdir(exist_ok=True)
           payload = {"schema_version":1,"updated_at":now.isoformat(timespec="seconds"),
                      "source":"Работа России — открытые данные","source_url":"https://trudvsem.ru/opendata",
                      "kind":"public_non_affiliate","review":"Automatic preliminary filters; verify status and employer before applying",
-                     "counts":{k:len(v) for k,v in results.items()},"vacancies":results}
+                     "scopes":states,"counts":{k:len(v) for k,v in results.items()},"vacancies":results}
           out.write_text(json.dumps(payload,ensure_ascii=False,indent=2)+"\n", encoding="utf-8")
-          print("Validated both feeds; ready to commit.")
+          print("Validated available scope(s); ready to commit.")
           PY
       - name: Commit only validated public feed
         shell: bash
