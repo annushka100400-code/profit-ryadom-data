@@ -1,5 +1,4 @@
 name: ПРОФИТ РЯДОМ — ВКонтакте
-
 on:
   push:
     branches: [main]
@@ -7,20 +6,16 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Опубликовать один пост (false — проверка без публикации)'
+        description: 'Добавить один пост в RSS (false — проверка)'
         type: boolean
         default: false
   schedule:
     - cron: '37 6 * * *'
-    - cron: '47 9 * * *'
-    - cron: '17 13 * * *'
-
 permissions:
   contents: write
 concurrency:
   group: profit-vk-publisher
   cancel-in-progress: false
-
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
@@ -31,196 +26,166 @@ jobs:
         with:
           ref: main
       - run: python3 -m pip install --disable-pip-version-check Pillow==11.3.0
-      - name: Validate or publish one editorial card
+      - name: Validate or append one original VK RSS item
         env:
-          VK_TOKEN: ${{ secrets.VK_ACCESS_TOKEN }}
           VK_SEND: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
-          VK_EVENT: ${{ github.event_name }}
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, os, subprocess, urllib.request, urllib.parse, uuid
-          from pathlib import Path
-          from datetime import datetime, timezone, timedelta
+          import html, os, subprocess, tempfile
+          import urllib.request, urllib.parse
+          import xml.etree.ElementTree as ET
+          from email.utils import format_datetime, parsedate_to_datetime
+          from datetime import datetime, timezone
           from zoneinfo import ZoneInfo
+          from pathlib import Path
           from PIL import Image, ImageDraw, ImageFont
 
-          GROUP=240748878
-          OWNER=-GROUP
-          VERSION='5.199'
-          queue=[
-              ('vk-job-pay-01', 'РАБОТА БЕЗ СЮРПРИЗОВ', ['Как проверить', 'обещанную зарплату?'], 'Спросите про оклад и премии', 'В объявлении указано «до 80 000 ₽». Это не обязательно гарантированная зарплата. До отклика уточните оклад без премий, график, оплату испытательного срока и дату первой выплаты. Сравнивайте предложения по реальным условиям, а не только по максимальной сумме.'),
-              ('vk-remote-safe-01', 'БЕЗОПАСНАЯ УДАЛЁНКА', ['Удалённая работа:', 'что проверить?'], 'Не переводите деньги за работу', 'Перед началом удалённой работы проверьте название компании, обязанности, оплату и способ оформления. Не передавайте коды из СМС, не покупайте доступ к вакансии и не принимайте чужие деньги на свою карту. Если просят сделать это — откажитесь.'),
-              ('vk-shift-value-01', 'ПОДРАБОТКА', ['Смена или', 'почасовая оплата?'], 'Учитывайте дорогу и расходы', 'Сравнивая две подработки, посчитайте оплату за час с учётом времени на дорогу и расходов на проезд. Уточните адрес, длительность смены, порядок отмены и дату выплаты. Небольшая, но близкая к дому смена иногда оказывается выгоднее.')
+          # Editorial posts link only to existing commercial sections of our site.
+          # No direct product offers until current status and platform permissions are verified.
+          posts = [
+              ('vk-holiday-shift-02','ПОДРАБОТКА К ПРАЗДНИКАМ','Как выбрать|выгодную смену?','Учитывайте дорогу и расходы','Если ищете подработку перед Новым годом, сравните оплату за час, время в дороге и затраты на проезд. Уточните дату выплаты, порядок отмены смены и возможность выбрать график. Не платите за возможность начать работу.','/vacancies.html','Посмотреть варианты работы','calendar','#282544','#F8CB72','#FFF9EA','#514575'),
+              ('vk-remote-safe-02','УДАЛЁННАЯ РАБОТА','Работа из дома:|проверьте условия','Без взносов за трудоустройство','До отклика на удалённую вакансию уточните обязанности, фиксированную оплату, оформление договора и требования к технике. Не покупайте доступ к вакансии и не переводите чужие деньги через свою карту.','/remote.html','Смотреть удалённые вакансии','laptop','#E7EFF7','#175C88','#142842','#C3D9EB'),
+              ('vk-courier-02','ДОСТАВКА И ПОДРАБОТКА','Курьерская|работа: что узнать?','График, маршрут, расходы','Спросите, где начинается смена, как считаются заказы и ожидание, кто оплачивает транспорт и экипировку, когда перечисляют заработок. Сравните условия разных предложений до отклика.','/courier.html','Смотреть варианты доставки','parcel','#F8E4CF','#A84824','#492D24','#ECC1A0'),
+              ('vk-start-jan-02','ПЛАН НА НАЧАЛО ГОДА','Нужна новая|работа в январе?','Подготовьте отклики заранее','Составьте список должностей, которые подходят по опыту и графику. Укажите в резюме реальные навыки, подготовьте короткое сообщение работодателю и уточните дату выхода. Не отправляйте документы и банковские данные неизвестным людям.','/vacancies.html','Перейти к подборке работы','checklist','#3B284F','#F2B7E3','#FFF4FD','#694479'),
+              ('vk-remote-setup-02','РАБОТА ИЗ ДОМА','Что нужно|для удалёнки?','Условия важнее обещаний','Проверьте требования к компьютеру, интернету, гарнитуре и рабочему времени. Заранее уточните, оплачиваются ли обучение и испытательный срок. Если предлагают купить оборудование у неизвестного посредника, сначала проверьте работодателя.','/remote.html','Смотреть удалённую работу','headset','#F5F0DC','#786323','#383018','#E8DDAF'),
+              ('vk-shift-pay-02','СРАВНИВАЕМ ПРЕДЛОЖЕНИЯ','Сколько стоит|ваш рабочий час?','Не забывайте о расходах','Разделите оплату за смену на время работы и дороги. Затем учтите затраты на транспорт и питание. Так можно сравнить предложения с разной длительностью смены и выбрать подходящий вариант без завышенных ожиданий.','/vacancies.html','Сравнить варианты работы','clock','#173F55','#80DCE0','#F4FFFF','#255B73'),
+              ('vk-first-week-02','НОВАЯ РАБОТА','Перед первой|сменой','Проверьте договор и выплаты','До начала работы уточните официальное оформление, ответственного за график, порядок учёта смен и выплаты. Сохраните контакты работодателя и согласованные условия. Не соглашайтесь на непонятные удержания или переводы на чужие счета.','/vacancies.html','Посмотреть предложения работодателей','documents','#E9E8FA','#5946A3','#302762','#D6D0F0')
           ]
-          assert len({p[0] for p in queue})==len(queue)
-          state_path=Path('vk-publication-state.json')
-          state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {}
-          if not isinstance(state,dict) or any(not isinstance(x,dict) or x.get('status') not in ('reserved','sent') for x in state.values()):
-              raise SystemExit('Invalid state; no publication.')
-          def day(dt):
-              return (dt.astimezone(ZoneInfo('Asia/Yekaterinburg'))-timedelta(hours=6)).date()
-          now=lambda:datetime.now(timezone.utc)
-          event=os.environ.get('VK_EVENT','')
-          send=os.environ.get('VK_SEND','').lower()=='true'
-          token=os.environ.get('VK_TOKEN','').strip()
-
-          if any(v['status']=='reserved' for v in state.values()):
-              raise SystemExit('Unconfirmed prior delivery: inspect VK wall before releasing reservation.')
-          # Scheduling starts only after the first manually initiated, confirmed post.
-          if event=='schedule' and not any(v['status']=='sent' for v in state.values()):
-              print('Awaiting first confirmed manual publication.')
+          assert len({p[0] for p in posts}) == len(posts)
+          feed = Path('vk-rss/feed.xml')
+          if not feed.is_file() or Path('vk-publication-state.json').exists():
+              raise SystemExit('Missing RSS or API history exists; reconcile before delivery.')
+          media = 'http://search.yahoo.com/mrss/'
+          ET.register_namespace('media', media)
+          tree = ET.parse(feed)
+          channel = tree.getroot().find('channel')
+          previous = channel.findall('item')
+          keys = [item.findtext('guid') for item in previous]
+          if not previous or not all(keys) or len(keys)!=len(set(keys)) or 'vk-job-pay-01' not in keys:
+              raise SystemExit('Existing RSS items invalid; no changes.')
+          now = datetime.now(timezone.utc)
+          local = ZoneInfo('Asia/Yekaterinburg')
+          sending = os.environ.get('VK_SEND','').lower()=='true'
+          if sending and any(parsedate_to_datetime(i.findtext('pubDate')).astimezone(local).date()
+                             >= now.astimezone(local).date() for i in previous):
+              print('Already added one post today.')
               raise SystemExit(0)
-          if send and any(v['status']=='sent' and day(datetime.fromisoformat(v['at']))>=day(now()) for v in state.values()):
-              print('Already published today.')
+          pending = [p for p in posts if p[0] not in keys]
+          if not pending:
+              print('::warning::Queue exhausted; replenish reviewed editorial content. No repeats.')
               raise SystemExit(0)
-          post=next((x for x in queue if x[0] not in state),None)
-          if not post:
-              print('Editorial queue exhausted; nothing sent.')
-              raise SystemExit(0)
-          key,kicker,title,subtitle,body=post
-          message=title[0]+' '+title[1]+'\n\n'+body+'\n\nhttps://profit-ryadom.com/?utm_source=vk&utm_medium=social&utm_campaign=editorial'
 
           def font(size,bold=True):
               return ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans'+('-Bold.ttf' if bold else '.ttf'),size)
-          image=Image.new('RGB',(1080,640),'#083732')
-          d=ImageDraw.Draw(image)
-          d.rounded_rectangle((36,36,1044,604),radius=30,outline='#45877A',width=3)
-          d.text((70,74),'ПРОФИТ РЯДОМ',font=font(29),fill='#F3CD78')
-          d.line((70,130,1010,130),fill='#45877A',width=2)
-          d.text((70,173),kicker,font=font(25),fill='#A2D8C6')
-          for i,line in enumerate(title):
-              size=64
-              while d.textlength(line,font=font(size))>930: size-=1
-              d.text((70,235+i*86),line,font=font(size),fill='#FFF9E9')
-          d.rounded_rectangle((70,440,1010,510),radius=18,fill='#15594E')
-          d.text((90,458),subtitle,font=font(28,False),fill='#FFF9E9')
-          d.text((70,550),'profit-ryadom.com',font=font(25,False),fill='#A2D8C6')
-          photo=Path('/tmp/profit-vk-card.jpg')
-          image.save(photo,format='JPEG',quality=90)
-          print('Validated editorial card:',key)
-          # One-time RSS candidate. It cannot publish anything until enabled in VK.
-          # The API schedule remains locked until a confirmed manual API publication.
-          rss_dir=Path('vk-rss')
-          if event=='push' and not (rss_dir/'feed.xml').exists() and not state:
-              import shutil, xml.etree.ElementTree as ET
-              from email.utils import format_datetime
-              rss_dir.mkdir(exist_ok=True)
-              card=rss_dir/'vk-job-pay-01.jpg'
-              shutil.copyfile(photo,card)
+
+          def render(p,path):
+              key,kicker,title,note,body,route,cta,icon,bg,a,ink,panel=p
+              im=Image.new('RGB',(1080,640),bg)
+              d=ImageDraw.Draw(im)
+              d.rounded_rectangle((690,34,1046,606),radius=38,fill=panel)
+              d.ellipse((715,165,1021,471),fill=bg)
+              def r(box,fill=a,radius=18): d.rounded_rectangle(box,radius=radius,fill=fill)
+              def line(points,fill=ink,width=8): d.line(points,fill=fill,width=width)
+              if icon=='calendar':
+                  r((756,211,980,425));r((768,257,968,412),bg,10)
+                  for x in (800,936): r((x,188,x+15,244),ink,7)
+                  for y in (286,332,378):
+                      for x in (799,857,915): d.ellipse((x,y,x+12,y+12),fill=a)
+                  d.polygon([(868,137),(883,166),(915,173),(891,195),(897,228),(868,212),(840,228),(845,195),(821,173),(853,166)],fill=ink)
+                  for x,y in [(742,118),(995,130),(1004,463),(735,488)]:
+                      line([(x-12,y),(x+12,y)],a,3);line([(x,y-12),(x,y+12)],a,3)
+              elif icon=='laptop':
+                  r((745,221,991,385),a,14);r((759,236,977,367),bg,7)
+                  d.polygon([(745,385),(991,385),(1020,423),(716,423)],fill=ink)
+                  line([(798,287),(836,323),(913,266)],a,10)
+              elif icon=='parcel':
+                  d.polygon([(868,192),(984,253),(984,381),(868,444),(752,381),(752,253)],fill=a)
+                  line([(752,253),(868,313),(984,253)],ink,7);line([(868,313),(868,444)],ink,7)
+                  line([(814,225),(929,285),(929,330)],panel,14)
+              elif icon in ('checklist','documents'):
+                  r((780,182,968,426),a,15);r((763,206,951,452),ink,15)
+                  for y in (261,321,381):
+                      d.rectangle((787,y,816,y+27),outline=bg,width=4)
+                      line([(791,y+13),(802,y+23),(819,y+1)],a,5)
+                      line([(839,y+13),(929,y+13)],bg,5)
+              elif icon=='headset':
+                  d.arc((754,192,982,419),180,360,fill=a,width=24)
+                  r((747,302,807,401),a,22);r((929,302,989,401),a,22)
+                  line([(955,397),(955,434),(883,434)],ink,10);r((852,420,891,447),ink,12)
+              elif icon=='clock':
+                  d.ellipse((753,203,983,433),fill=a);d.ellipse((768,218,968,418),fill=bg)
+                  line([(868,240),(868,318),(930,357)],ink,11)
+              r((52,50,360,103),a,24);d.text((72,64),'ПРОФИТ РЯДОМ',font=font(23),fill=bg)
+              d.text((54,145),kicker,font=font(23),fill=a)
+              for i,t in enumerate(title.split('|')):
+                  size=65
+                  while d.textlength(t,font=font(size))>610: size-=1
+                  d.text((54,205+86*i),t,font=font(size),fill=ink)
+              d.line((54,421,642,421),fill=a,width=3)
+              size=28
+              while d.textlength(note,font=font(size,False))>610: size-=1
+              d.text((54,447),note,font=font(size,False),fill=ink)
+              d.text((54,548),'profit-ryadom.com',font=font(26,False),fill=a)
+              im.save(path,format='JPEG',quality=91)
+              with Image.open(path) as check: check.verify()
+
+          def destination(p):
+              route=p[5]
+              if route not in ('/vacancies.html','/remote.html','/courier.html'):
+                  raise SystemExit('Unexpected destination.')
+              url='https://profit-ryadom.com'+route
+              req=urllib.request.Request(url,headers={'User-Agent':'ProfitRyadomRSS/1.0'})
+              with urllib.request.urlopen(req,timeout=20) as res:
+                  actual=urllib.parse.urlsplit(res.geturl())
+                  if actual.hostname!='profit-ryadom.com' or actual.path!=route or res.status!=200:
+                      raise SystemExit('Destination not the expected site section.')
+                  data=res.read(4_000_001)
+                  if len(data)>4_000_000 or 'ПРОФИТ РЯДОМ' not in data.decode('utf-8'):
+                      raise SystemExit('Unexpected destination content.')
+              return url+'?'+urllib.parse.urlencode(dict(utm_source='vk',utm_medium='social',utm_campaign='editorial',utm_content=p[0]))
+
+          p=pending[0]
+          with tempfile.TemporaryDirectory() as tmp:
+              for post in (pending if not sending else [p]):
+                  destination(post);render(post,Path(tmp)/(post[0]+'.jpg'))
+              print('Validated images and live destination pages:',len(pending) if not sending else 1)
+              photo=Path(tmp)/(p[0]+'.jpg')
+              url=destination(p)
               raw='https://raw.githubusercontent.com/annushka100400-code/profit-ryadom-data/main/vk-rss/'
-              image_url=raw+card.name
-              link='https://profit-ryadom.com/?utm_source=vk&utm_medium=social&utm_campaign=editorial&utm_content='+key
-              media='http://search.yahoo.com/mrss/'
-              ET.register_namespace('media',media)
-              rss=ET.Element('rss',{'version':'2.0'})
-              channel=ET.SubElement(rss,'channel')
-              for tag,val in [('title','ПРОФИТ РЯДОМ'),('link','https://profit-ryadom.com/'),('description','Полезные советы о работе и личных финансах'),('language','ru')]:
-                  ET.SubElement(channel,tag).text=val
-              item=ET.SubElement(channel,'item')
-              for tag,val in [('title',' '.join(title)),('link',link),('pubDate',format_datetime(now())),('description','<p>'+body+'</p><p><img src="'+image_url+'" alt="'+' '.join(title)+'" /></p><p><a href="'+link+'">ПРОФИТ РЯДОМ</a></p>')]:
+              image_url=raw+photo.name
+              title=p[2].replace('|',' ')
+              item=ET.Element('item')
+              body='<p>'+html.escape(p[4])+'</p><p><img src="'+image_url+'" alt="'+html.escape(title,quote=True)+'" /></p><p><a href="'+html.escape(url,quote=True)+'">'+html.escape(p[6])+'</a></p>'
+              for tag,val in [('title',title),('link',url),('pubDate',format_datetime(now)),('description',body)]:
                   ET.SubElement(item,tag).text=val
-              ET.SubElement(item,'guid',{'isPermaLink':'false'}).text=key
-              ET.SubElement(item,'enclosure',{'url':image_url,'type':'image/jpeg','length':str(card.stat().st_size)})
+              ET.SubElement(item,'guid',{'isPermaLink':'false'}).text=p[0]
+              ET.SubElement(item,'enclosure',{'url':image_url,'type':'image/jpeg','length':str(photo.stat().st_size)})
               ET.SubElement(item,'{'+media+'}content',{'url':image_url,'medium':'image','type':'image/jpeg','width':'1080','height':'640'})
               ET.SubElement(item,'{'+media+'}thumbnail',{'url':image_url})
-              ET.indent(rss,space='  ')
-              ET.ElementTree(rss).write(rss_dir/'feed.xml',encoding='utf-8',xml_declaration=True)
-              ET.parse(rss_dir/'feed.xml')
+              channel.insert(list(channel).index(previous[0]),item)
+              ET.indent(tree,space='  ')
+              candidate=Path(tmp)/'feed.xml'
+              tree.write(candidate,encoding='utf-8',xml_declaration=True)
+              check=ET.parse(candidate).getroot().find('channel').findall('item')
+              if [i.findtext('guid') for i in check]!=[p[0]]+keys:
+                  raise SystemExit('RSS validation failed.')
+              print('RSS validated; next item:',p[0])
+              if not sending:
+                  print('Dry-run only: no RSS changes and no VK publication.')
+                  raise SystemExit(0)
+              target=feed.parent/photo.name
+              if target.exists():
+                  raise SystemExit('Image exists without matching GUID; inspect.')
+              target.write_bytes(photo.read_bytes());feed.write_bytes(candidate.read_bytes())
               subprocess.run(['git','config','user.name','github-actions[bot]'],check=True)
               subprocess.run(['git','config','user.email','41898282+github-actions[bot]@users.noreply.github.com'],check=True)
-              subprocess.run(['git','add','--','vk-rss/feed.xml',str(card)],check=True)
-              subprocess.run(['git','commit','-m','Prepare one illustrated VK RSS test item'],check=True)
+              subprocess.run(['git','add','--',str(feed),str(target)],check=True)
+              subprocess.run(['git','commit','-m','Append VK RSS editorial item '+p[0]],check=True)
               for _ in range(3):
                   if subprocess.run(['git','push','origin','HEAD:main']).returncode==0: break
                   subprocess.run(['git','pull','--rebase','origin','main'],check=True)
               else:
-                  raise SystemExit('RSS could not be saved.')
-              print('RSS test feed prepared: '+raw+'feed.xml')
-              raise SystemExit(0)
-          if not token:
-              if event=='push':
-                  print('Local validation passed; VK_ACCESS_TOKEN not configured. Nothing sent.')
-                  raise SystemExit(0)
-              raise SystemExit('VK_ACCESS_TOKEN missing; nothing sent.')
-
-          def request_json(req,operation):
-              try:
-                  with urllib.request.urlopen(req,timeout=25) as response:
-                      data=json.loads(response.read(2_000_000))
-              except Exception:
-                  raise SystemExit(operation+': network or response error; no retry.') from None
-              if not isinstance(data,dict):
-                  raise SystemExit(operation+': invalid response.')
-              return data
-
-          def api(method,params):
-              data=urllib.parse.urlencode(dict(params,access_token=token,v=VERSION)).encode()
-              req=urllib.request.Request('https://api.vk.com/method/'+method,data=data,method='POST',headers={'Content-Type':'application/x-www-form-urlencoded'})
-              result=request_json(req,method)
-              if 'error' in result:
-                  code=result['error'].get('error_code')
-                  raise SystemExit(method+': VK API error code '+str(code if isinstance(code,int) else 'unknown')+'; no retry.')
-              if 'response' not in result:
-                  raise SystemExit(method+': missing response.')
-              return result['response']
-
-          # Inspect community permissions independently of user-only wall methods.
-          if not send:
-              for method, params in [
-                  ('groups.getTokenPermissions', {}),
-                  ('photos.getWallUploadServer', {'group_id':GROUP}),
-                  ('wall.get', {'owner_id':OWNER,'count':1})
-              ]:
-                  try:
-                      reply=api(method,params)
-                      if method=='groups.getTokenPermissions' and isinstance(reply,dict):
-                          permissions=reply.get('permissions',[])
-                          names=[p.get('name') for p in permissions if isinstance(p,dict) and p.get('name') in ('wall','photos')]
-                          print('Community token accepted; wall/photos permissions:', ', '.join(names) or 'not reported')
-                      else:
-                          print(method+': access confirmed')
-                  except SystemExit as error:
-                      print(str(error))
-          upload=api('photos.getWallUploadServer',{'group_id':GROUP})
-          api('wall.get',{'owner_id':OWNER,'count':1})
-          url=upload.get('upload_url','')
-          if urllib.parse.urlsplit(url).scheme!='https' or not urllib.parse.urlsplit(url).hostname:
-              raise SystemExit('Invalid photo upload URL.')
-          print('VK wall read and photo upload authorization confirmed.')
-          if not send:
-              print('Dry-run only. Nothing uploaded or published.')
-              raise SystemExit(0)
-
-          def save_state(label):
-              state_path.write_text(json.dumps(state,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-              subprocess.run(['git','config','user.name','github-actions[bot]'],check=True)
-              subprocess.run(['git','config','user.email','41898282+github-actions[bot]@users.noreply.github.com'],check=True)
-              subprocess.run(['git','add','--',str(state_path)],check=True)
-              subprocess.run(['git','commit','-m',label],check=True)
-              for _ in range(3):
-                  if subprocess.run(['git','push','origin','HEAD:main']).returncode==0: return
-                  subprocess.run(['git','pull','--rebase','origin','main'],check=True)
-              raise SystemExit('Could not persist state; no further sends.')
-
-          # Reserve before any external write. Ambiguous results never auto-retry.
-          state[key]={'status':'reserved','at':now().isoformat()}
-          save_state('Reserve VK editorial post '+key)
-          boundary=uuid.uuid4().hex
-          payload=(('--'+boundary+'\r\nContent-Disposition: form-data; name="photo"; filename="profit-card.jpg"\r\nContent-Type: image/jpeg\r\n\r\n').encode()+photo.read_bytes()+('\r\n--'+boundary+'--\r\n').encode())
-          uploaded=request_json(urllib.request.Request(url,data=payload,method='POST',headers={'Content-Type':'multipart/form-data; boundary='+boundary}),'Photo upload')
-          if not all(k in uploaded for k in ('server','photo','hash')):
-              raise SystemExit('Photo upload not confirmed; reservation retained.')
-          saved=api('photos.saveWallPhoto',{'group_id':GROUP,'server':uploaded['server'],'photo':uploaded['photo'],'hash':uploaded['hash']})
-          if not isinstance(saved,list) or not saved:
-              raise SystemExit('Photo save not confirmed; reservation retained.')
-          item=saved[0]
-          attachment='photo'+str(int(item['owner_id']))+'_'+str(int(item['id']))
-          posted=api('wall.post',{'owner_id':OWNER,'from_group':1,'message':message,'attachments':attachment})
-          post_id=posted.get('post_id')
-          if not isinstance(post_id,int) or post_id<=0:
-              raise SystemExit('VK did not confirm publication; reservation retained.')
-          state[key]={'status':'sent','at':now().isoformat(),'post_id':post_id}
-          save_state('Record VK editorial post '+key)
-          print('VK confirmed publication: https://vk.ru/wall'+str(OWNER)+'_'+str(post_id))
+                  raise SystemExit('RSS changes not pushed.')
+              print('RSS item added; VK delivery depends on native VK import.')
           PY
