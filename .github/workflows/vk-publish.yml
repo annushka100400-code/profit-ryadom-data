@@ -9,8 +9,14 @@ on:
         description: 'Добавить один пост в RSS (false — проверка)'
         type: boolean
         default: false
+  workflow_run:
+    workflows: ['Обновление финансовых новостей']
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: '37 6 * * *'
+    - cron: '19 9 * * *'
+    - cron: '53 12 * * *'
 permissions:
   contents: write
 concurrency:
@@ -18,7 +24,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -28,7 +39,8 @@ jobs:
       - run: python3 -m pip install --disable-pip-version-check Pillow==11.3.0
       - name: Validate or append one original VK RSS item
         env:
-          VK_SEND: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+          VK_BACKUP: ${{ github.event_name == 'workflow_run' }}
+          VK_SEND: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Repair social delivery and article links 2026-12-25') }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -36,7 +48,7 @@ jobs:
           import urllib.request, urllib.parse
           import xml.etree.ElementTree as ET
           from email.utils import format_datetime, parsedate_to_datetime
-          from datetime import datetime, timezone
+          from datetime import datetime, timezone, timedelta
           from zoneinfo import ZoneInfo
           from pathlib import Path
           from PIL import Image, ImageDraw, ImageFont
@@ -45,7 +57,7 @@ jobs:
           # No direct product offers until current status and platform permissions are verified.
           posts = [
               ("holiday-emerald-20261225",'НОВОГОДНИЕ КАНИКУЛЫ',"Дополнительный заработок на новогодних каникулах",'Как выбрать подходящую смену',"🎄 Дополнительный заработок на новогодних каникулах: как выбрать подходящие смены, учесть время на дорогу и расходы, проверить условия и избежать сомнительных предложений. Подготовили практическое руководство на ПРОФИТ РЯДОМ.",'/podrabotka-na-novogodnie-kanikuly.html','Читать статью','calendar','#282544','#F8CB72','#FFF9EA','#514575'),
-              ('vk-holiday-shift-02','ПОДРАБОТКА К ПРАЗДНИКАМ','Как выбрать|выгодную смену?','Учитывайте дорогу и расходы','Если ищете подработку перед Новым годом, сравните оплату за час, время в дороге и затраты на проезд. Уточните дату выплаты, порядок отмены смены и возможность выбрать график. Не платите за возможность начать работу.','/vacancies.html','Посмотреть варианты работы','calendar','#282544','#F8CB72','#FFF9EA','#514575'),
+              ('vk-holiday-shift-02','ПОДРАБОТКА К ПРАЗДНИКАМ','Как выбрать|выгодную смену?','Учитывайте дорогу и расходы','3 000 ₽ за 12 часов или 2 600 ₽ за 8? Если дорога занимает 2 часа в первом случае и 1 час во втором, получаем 214 и 289 ₽ за час вашего времени. Более высокая сумма за смену не всегда выгоднее. Перед откликом уточните ещё дату выплаты и стоимость проезда.','/podrabotka-na-novogodnie-kanikuly.html','Читать статью о праздничной подработке','calendar','#282544','#F8CB72','#FFF9EA','#514575'),
               ('vk-remote-safe-02','УДАЛЁННАЯ РАБОТА','Работа из дома:|проверьте условия','Без взносов за трудоустройство','До отклика на удалённую вакансию уточните обязанности, фиксированную оплату, оформление договора и требования к технике. Не покупайте доступ к вакансии и не переводите чужие деньги через свою карту.','/remote.html','Смотреть удалённые вакансии','laptop','#E7EFF7','#175C88','#142842','#C3D9EB'),
               ('vk-courier-02','ДОСТАВКА И ПОДРАБОТКА','Курьерская|работа: что узнать?','График, маршрут, расходы','Спросите, где начинается смена, как считаются заказы и ожидание, кто оплачивает транспорт и экипировку, когда перечисляют заработок. Сравните условия разных предложений до отклика.','/courier.html','Смотреть варианты доставки','parcel','#F8E4CF','#A84824','#492D24','#ECC1A0'),
               ('vk-start-jan-02','ПЛАН НА НАЧАЛО ГОДА','Нужна новая|работа в январе?','Подготовьте отклики заранее','Составьте список должностей, которые подходят по опыту и графику. Укажите в резюме реальные навыки, подготовьте короткое сообщение работодателю и уточните дату выхода. Не отправляйте документы и банковские данные неизвестным людям.','/vacancies.html','Перейти к подборке работы','checklist','#3B284F','#F2B7E3','#FFF4FD','#694479'),
@@ -68,9 +80,14 @@ jobs:
           now = datetime.now(timezone.utc)
           local = ZoneInfo('Asia/Yekaterinburg')
           sending = os.environ.get('VK_SEND','').lower()=='true'
-          if sending and any(parsedate_to_datetime(i.findtext('pubDate')).astimezone(local).date()
-                             >= now.astimezone(local).date() for i in previous):
-              print('Already added one post today.')
+          def editorial_day(dt):
+              return (dt.astimezone(local)-timedelta(hours=6)).date()
+          if os.environ.get('VK_BACKUP','').lower()=='true' and not 9 <= now.astimezone(local).hour < 23:
+              print('Backup outside editorial daytime; no RSS changes.')
+              raise SystemExit(0)
+          if sending and any(editorial_day(parsedate_to_datetime(i.findtext('pubDate')))
+                             >= editorial_day(now) for i in previous):
+              print('Already added one post in this editorial day.')
               raise SystemExit(0)
           pending = [p for p in posts if p[0] not in keys]
           if not pending:
@@ -148,7 +165,7 @@ jobs:
               route=p[5]
               if route not in ('/vacancies.html','/remote.html','/courier.html','/podrabotka-na-novogodnie-kanikuly.html'):
                   raise SystemExit('Unexpected destination.')
-              url='https://profit-ryadom.com'+route
+              url='https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='vk',utm_medium='social',utm_campaign='editorial',utm_content=p[0]))
               req=urllib.request.Request(url,headers={'User-Agent':'ProfitRyadomRSS/1.0'})
               with urllib.request.urlopen(req,timeout=20) as res:
                   actual=urllib.parse.urlsplit(res.geturl())
@@ -157,7 +174,7 @@ jobs:
                   data=res.read(4_000_001)
                   if len(data)>4_000_000 or 'ПРОФИТ РЯДОМ' not in data.decode('utf-8'):
                       raise SystemExit('Unexpected destination content.')
-              return url+'?'+urllib.parse.urlencode(dict(utm_source='vk',utm_medium='social',utm_campaign='editorial',utm_content=p[0]))
+              return url
 
           p=pending[0]
           with tempfile.TemporaryDirectory() as tmp:
@@ -170,7 +187,8 @@ jobs:
               image_url=raw+photo.name
               title=p[2].replace('|',' ')
               item=ET.Element('item')
-              body='<p>'+html.escape(p[4])+'</p><p><img src="'+image_url+'" alt="'+html.escape(title,quote=True)+'" /></p><p><a href="'+html.escape(url,quote=True)+'">'+html.escape(p[6])+'</a></p>'
+              # Native VK RSS imports may strip HTML anchors. Preserve the URL as visible text.
+              body='<p>'+html.escape(p[4])+'</p><p>'+html.escape(p[6])+':<br />'+html.escape(url)+'</p><p><img src="'+image_url+'" alt="'+html.escape(title,quote=True)+'" /></p>'
               for tag,val in [('title',title),('link',url),('pubDate',format_datetime(now)),('description',body)]:
                   ET.SubElement(item,tag).text=val
               ET.SubElement(item,'guid',{'isPermaLink':'false'}).text=p[0]
@@ -185,7 +203,8 @@ jobs:
               check=ET.parse(candidate).getroot().find('channel').findall('item')
               if [i.findtext('guid') for i in check]!=[p[0]]+keys:
                   raise SystemExit('RSS validation failed.')
-              print('RSS validated; next item:',p[0])
+              assert html.escape(url) in check[0].findtext('description') and check[0].findtext('link')==url
+              print('RSS validated; visible article URL and item link:',p[0])
               if not sending:
                   print('Dry-run only: no RSS changes and no VK publication.')
                   raise SystemExit(0)

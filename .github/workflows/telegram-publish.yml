@@ -10,6 +10,10 @@ on:
         description: 'Публиковать один пост (false — проверка без отправки)'
         type: boolean
         default: false
+      repair_holiday_caption:
+        description: 'Исправить подпись уже опубликованного праздничного поста (без новой отправки)'
+        type: boolean
+        default: false
       post_id:
         description: 'ID готового поста (пусто — обычная дневная очередь; ID — ручная публикация без повторов)'
         type: string
@@ -40,11 +44,7 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'schedule' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      (contains(github.event.workflow_run.created_at, 'T04:') ||
-       contains(github.event.workflow_run.created_at, 'T07:') ||
-       contains(github.event.workflow_run.created_at, 'T10:') ||
-       contains(github.event.workflow_run.created_at, 'T13:'))))
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -57,11 +57,13 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           POST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.post_id || '' }}
+          REPAIR_CAPTION: ${{ (github.event_name == 'workflow_dispatch' && inputs.repair_holiday_caption) || (github.event_name == 'push' && github.event.head_commit.message == 'Repair social delivery and article links 2026-12-25') }}
+          BACKUP: ${{ github.event_name == 'workflow_run' }}
           SEND: ${{ (github.event_name == 'schedule') || (github.event_name == 'workflow_run') || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Recover daily Telegram publisher') }}
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, os, re, subprocess, urllib.request, urllib.error, uuid
+          import html, json, os, re, subprocess, urllib.request, urllib.error, urllib.parse, uuid
           from pathlib import Path
           from datetime import datetime, timezone, timedelta
           from zoneinfo import ZoneInfo
@@ -69,7 +71,7 @@ jobs:
           # Only our own original, non-advertising editorial material.
           # Add new reviewed posts to this list with a unique, permanent ID.
           queue = [
-              ("holiday-emerald-20261225", "🎄 Дополнительный заработок на новогодних каникулах\n\nХотите выбрать несколько оплачиваемых смен на праздниках? Сравните условия, время на дорогу, затраты и порядок выплат. В нашей статье — практические советы, как найти подходящий вариант и избежать сомнительных предложений.\n\nЧитайте на ПРОФИТ РЯДОМ:"),
+              ("holiday-emerald-20261225", "🎄 Дополнительный заработок на новогодних каникулах\n\nХотите выбрать несколько оплачиваемых смен на праздниках? Сравните условия, время на дорогу, затраты и порядок выплат. В нашей статье — практические советы, как найти подходящий вариант и избежать сомнительных предложений."),
               ('job-checklist-01', 'Ищете работу или подработку? 🐾\n\nПеред откликом задайте работодателю три вопроса:\n• Какой гарантированный оклад без премий?\n• Как оформляется работа и когда первая выплата?\n• Нужно ли покупать что-либо за свой счёт?\n\nНе переводите деньги за возможность трудоустроиться. Подборки вакансий и полезные материалы — на ПРОФИТ РЯДОМ.'),
               ('remote-checklist-01', 'Удалёнка без неприятных сюрпризов 💻\n\nУточните до собеседования, что именно нужно делать, какой график, как оплачивается работа и кто предоставляет оборудование. Если вместо ответа требуют код из СМС или оплату за доступ к работе — остановитесь.\n\nБольше полезных советов и вакансии — на ПРОФИТ РЯДОМ.'),
               ('shift-checklist-01', 'Подработка на несколько смен: что спросить заранее?\n\nУточните продолжительность смены, адрес, оплату за смену, порядок отмены и дату выплаты. Не путайте обещанный максимум с гарантированной оплатой.\n\nНайдите подходящий формат работы на ПРОФИТ РЯДОМ.'),
@@ -91,9 +93,20 @@ jobs:
               return (dt.astimezone(ZoneInfo('Asia/Yekaterinburg')) - timedelta(hours=6)).date()
           if any(v.get('status') == 'reserved' for v in state.values()):
               raise SystemExit('Unconfirmed prior delivery; check channel before sending again.')
-          today = editorial_day(datetime.now(timezone.utc))
+          now = datetime.now(timezone.utc)
+          today = editorial_day(now)
+          repair = os.environ.get('REPAIR_CAPTION','').lower() == 'true'
+          send = os.environ.get('SEND', '').lower() == 'true'
+          if os.environ.get('BACKUP','').lower() == 'true' and not 9 <= now.astimezone(ZoneInfo('Asia/Yekaterinburg')).hour < 23:
+              print('Backup outside editorial daytime; no send.')
+              raise SystemExit(0)
           manual_key = os.environ.get('POST_ID', '').strip()
-          if manual_key:
+          if repair:
+              manual_key = 'holiday-emerald-20261225'
+              if state.get(manual_key,{}).get('status') != 'sent' or state[manual_key].get('message_id') != 27:
+                  raise SystemExit('Existing holiday message not confirmed; no edit.')
+              selected = (manual_key, dict(queue)[manual_key])
+          elif manual_key:
               if manual_key not in dict(queue):
                   raise SystemExit('Unknown reviewed post ID; nothing sent.')
               if manual_key in state:
@@ -101,7 +114,7 @@ jobs:
                   raise SystemExit(0)
               selected = (manual_key, dict(queue)[manual_key])
           else:
-              if any(v.get('status') == 'sent' and editorial_day(datetime.fromisoformat(v['at'])) >= today for v in state.values()):
+              if send and any(v.get('status') == 'sent' and editorial_day(datetime.fromisoformat(v['at'])) >= today for v in state.values()):
                   print('A post is already sent in this editorial day; automatic mode skips.')
                   raise SystemExit(0)
               selected = next(((k, v) for k, v in queue if k not in state), None)
@@ -111,13 +124,24 @@ jobs:
               raise SystemExit(0)
 
           token = os.environ.get('BOT_TOKEN', '')
-          send = os.environ.get('SEND', '').lower() == 'true'
           channel = '@rabota_zdesss'
           key, message = selected
-          route = '/podrabotka-na-novogodnie-kanikuly.html' if key == 'holiday-emerald-20261225' else '/'
-          message += '\n\nhttps://profit-ryadom.com'+route+'?utm_source=telegram&utm_medium=social&utm_campaign=editorial&utm_content='+key
-          if len(message) > 1024:
+          routes = {'holiday-emerald-20261225':'/podrabotka-na-novogodnie-kanikuly.html', 'remote-checklist-01':'/remote.html', 'shift-time':'/remote.html'}
+          route = routes.get(key,'/vacancies.html')
+          url = 'https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='telegram',utm_medium='social',utm_campaign='editorial',utm_content=key))
+          cta = 'Читать статью на ПРОФИТ РЯДОМ' if key == 'holiday-emerald-20261225' else 'Смотреть вакансии на ПРОФИТ РЯДОМ'
+          title, sep, body_text = message.partition('\n\n')
+          caption = '<b>'+html.escape(title)+'</b>'+sep+html.escape(body_text)+'\n\n<a href="'+html.escape(url,quote=True)+'">'+html.escape(cta)+'</a>'
+          if len((message+'\n\n'+cta).encode('utf-16-le'))//2 > 1024:
               raise SystemExit('Post is too long.')
+          req = urllib.request.Request(url,headers={'User-Agent':'ProfitRyadomPublisher/1.0'})
+          with urllib.request.urlopen(req,timeout=20) as res:
+              actual=urllib.parse.urlsplit(res.geturl())
+              if res.status!=200 or actual.hostname!='profit-ryadom.com' or actual.path!=route:
+                  raise SystemExit('Article or catalog URL is not the expected destination.')
+          def verify_caption(result):
+              if not isinstance(result,dict) or not any(e.get('type')=='text_link' and e.get('url')==url for e in result.get('caption_entities',[])):
+                  raise SystemExit('Telegram did not confirm clickable caption link; inspect message.')
           print('Next editorial post ID:', key)
           if not token:
               raise SystemExit('Telegram secret is missing; nothing sent.')
@@ -145,6 +169,11 @@ jobs:
           member = api('getChatMember', {'chat_id':channel, 'user_id':bot['id']})
           if member.get('status') not in ('creator', 'administrator') or (member.get('status') == 'administrator' and not member.get('can_post_messages')):
               raise SystemExit('Bot needs channel administrator permission to post.')
+          if repair:
+              result=api('editMessageCaption',{'chat_id':channel,'message_id':state[manual_key]['message_id'],'caption':caption,'parse_mode':'HTML'})
+              verify_caption(result)
+              print('Existing Telegram message 27 caption updated; clickable article URL confirmed by API. No new post.')
+              raise SystemExit(0)
           from PIL import Image, ImageDraw, ImageFont
           from math import hypot
           from pathlib import Path
@@ -221,7 +250,7 @@ jobs:
           def send_photo():
               boundary = uuid.uuid4().hex
               body = bytearray()
-              for name, value in {'chat_id':channel, 'caption':message}.items():
+              for name, value in {'chat_id':channel, 'caption':caption, 'parse_mode':'HTML'}.items():
                   body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode('utf-8'))
               body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="profit-card.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode('ascii'))
               body.extend(photo_path.read_bytes())
@@ -256,5 +285,6 @@ jobs:
           result = send_photo()
           state[key] = {'status':'sent', 'mode':mode, 'at':datetime.now(timezone.utc).isoformat(), 'message_id':result['message_id']}
           save_state('Record Telegram editorial post '+key)
-          print('Publication confirmed:', key, 'Telegram message ID:', result['message_id'])
+          verify_caption(result)
+          print('Publication and clickable link confirmed:', key, 'Telegram message ID:', result['message_id'])
           PY

@@ -26,7 +26,12 @@ jobs:
           from datetime import datetime, timezone, timedelta
           from email.utils import parsedate_to_datetime
           from pathlib import Path
+          from zoneinfo import ZoneInfo
           now=datetime.now(timezone.utc)
+          local=ZoneInfo('Asia/Yekaterinburg')
+          def day(dt): return (dt.astimezone(local)-timedelta(hours=6)).date()
+          def fresh_delivery(dt):
+              return now-timedelta(hours=36)<=dt<=now+timedelta(minutes=10) and (now.astimezone(local).hour<18 or day(dt)==day(now))
           problems=[]; rows=[]
           def report(name, ok, detail):
               rows.append((name, 'OK' if ok else 'ПРОБЛЕМА', detail))
@@ -63,7 +68,7 @@ jobs:
               pending=[k for k,v in state.items() if v.get('status')=='reserved']
               sent=[(dt(v['at']),k,v.get('message_id')) for k,v in state.items() if v.get('status')=='sent' and v.get('message_id')]
               latest=max(sent)
-              report('Telegram: ответ API отправки',not pending and now-timedelta(hours=36)<=latest[0]<=now+timedelta(minutes=10),'Последнее подтверждение '+latest[0].isoformat()+'; message_id '+str(latest[2])+'; неопределённых отправок '+str(len(pending)))
+              report('Telegram: ответ API отправки',not pending and fresh_delivery(latest[0]),'Последнее подтверждение '+latest[0].isoformat()+'; message_id '+str(latest[2])+'; неопределённых отправок '+str(len(pending)))
           except Exception as e:
               report('Telegram: ответ API отправки',False,type(e).__name__)
           try:
@@ -71,9 +76,12 @@ jobs:
               items=channel.findall('item')
               ids=[i.findtext('guid') for i in items]
               latest=max(parsedate_to_datetime(i.findtext('pubDate')).astimezone(timezone.utc) for i in items)
-              report('VK: публичный RSS',bool(ids) and all(ids) and len(ids)==len(set(ids)) and now-timedelta(hours=36)<=latest<=now+timedelta(minutes=10),'Последняя запись '+latest.isoformat()+'; импорт на стену НЕ подтверждён')
+              report('VK: публичный RSS',bool(ids) and all(ids) and len(ids)==len(set(ids)) and fresh_delivery(latest),'Последняя запись '+latest.isoformat()+'; импорт на стену НЕ подтверждён')
           except Exception as e:
               report('VK: публичный RSS',False,type(e).__name__)
+          # RSS availability is not proof of wall delivery; report this separately without false success.
+          rows.append(('VK: фактическая запись на стене','НЕ ПРОВЕРЕНО','Доступный RSS-импорт не возвращает идентификатор поста; API стены недоступен.'))
+          print('::warning::VK wall delivery is unverified; RSS success does not confirm publication.')
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as out:
               out.write('## ПРОФИТ РЯДОМ — контроль источников и доставки\n\n')
               out.write('| Проверка | Статус | Подробности |\n|---|---|---|\n')
