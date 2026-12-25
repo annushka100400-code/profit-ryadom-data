@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-12-25",
+  "items": [
+    {
+      "id": "lenta-salad",
+      "emoji": "🥗",
+      "category": "Продукты",
+      "label": "Лента: 90% кешбэка баллами",
+      "body": "Горошек и кукуруза из подборки в Гипер Ленте или доставке. Лимит — 300 баллов на Карту №1, потратить их можно 1–7 января. Это не возврат рублей на счёт.",
+      "source": "https://lenta.com/action/detail/9569/?source=promoaction_list",
+      "start": "2026-12-24",
+      "end": "2026-12-26",
+      "placement": "ticker"
+    },
+    {
+      "id": "fix-new",
+      "emoji": "🛒",
+      "category": "Покупки",
+      "label": "Fix Price: скидка 300 ₽",
+      "body": "Код Е-НОВЫЙ при заказе от 1 600 ₽ на сайте или в приложении, самовывоз или экспресс-доставка. Не действует на кассе и не складывается с другими акциями.",
+      "source": "https://fix-price.com/doc/pravila-provedeniya-akcii-dlya-internet-zakazov",
+      "start": "2026-12-25",
+      "end": "2026-12-27",
+      "placement": "ticker"
+    },
+    {
+      "id": "fix-delivery",
+      "emoji": "📦",
+      "category": "Доставка",
+      "label": "Fix Price: доставка за 0 ₽",
+      "body": "Заказ от 1 400 ₽ с плановой доставкой СДЭК или Яндекс Доставкой до двери либо ПВЗ в участвующих регионах. Экспресс-доставка не входит. Доступность зависит от адреса.",
+      "source": "https://fix-price.com/doc/pravila-provedeniya-akcii-dlya-internet-zakazov",
+      "start": "2026-12-25",
+      "end": "2026-12-27",
+      "placement": "ticker"
+    },
+    {
+      "id": "travel-holiday",
+      "emoji": "✈️",
+      "category": "Путешествия",
+      "label": "Жильё на каникулы: до 15% скидки",
+      "body": "Яндекс Путешествия: промокод на жильё минимум на две ночи с 29 декабря по 10 января. Использовать один раз до 9 января; проверьте доступность и итоговую стоимость в сервисе.",
+      "source": "https://travel.yandex.ru/wow/promo/offers/",
+      "start": "2026-12-25",
+      "end": "2027-01-09",
+      "placement": "home"
+    },
+    {
+      "id": "cosmetics-9823",
+      "emoji": "🎁",
+      "category": "Красота",
+      "label": "Косметика: −21% по коду 9823",
+      "body": "На MESOFORIA дополнительная скидка по коду 9823, в том числе на товары распродажи. Бренд GIGI не участвует. Сравните итоговые цены перед заказом.",
+      "source": "https://www.mesoforia.ru/sales/prednovogodnyaya-rasprodazha-mesoforia-promokod-9823/",
+      "start": "2026-12-14",
+      "end": "2026-12-31",
+      "placement": "home"
+    },
+    {
+      "id": "uchmag-newyear",
+      "emoji": "📚",
+      "category": "Семья и обучение",
+      "label": "УчМаг: 50% на товары из подборки",
+      "body": "Новогодняя распродажа интернет-магазина на выделенную группу товаров. Доступна всем покупателям; проверьте список участвующих позиций и цену доставки.",
+      "source": "https://www.uchmag.ru/campaigns/4233370/",
+      "start": "2026-12-18",
+      "end": "2027-01-31",
+      "placement": "home"
+    },
+    {
+      "id": "lm-2027",
+      "emoji": "🚗",
+      "category": "Авто",
+      "label": "Автотовары LM SHOP: −10%",
+      "body": "Промокод new2027 при покупке от 10 000 ₽ в розничном магазине. Не распространяется на услуги автосервиса, не суммируется с другими акциями.",
+      "source": "https://www.lm-shop.ru/action/skidka-po-promokodu-new2027/",
+      "start": "2026-12-08",
+      "end": "2027-01-31",
+      "placement": "ticker"
+    }
+  ]
+}
