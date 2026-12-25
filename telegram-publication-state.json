@@ -9,8 +9,9 @@
     "message_id": 26
   },
   "holiday-emerald-20261225": {
-    "status": "reserved",
+    "status": "sent",
     "mode": "manual",
-    "at": "2026-12-25T10:55:14.676727+00:00"
+    "at": "2026-12-25T10:55:17.369647+00:00",
+    "message_id": 27
   }
 }
