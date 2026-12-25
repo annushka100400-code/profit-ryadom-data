@@ -15,6 +15,11 @@ on:
         type: string
         required: false
         default: ''
+  # Backup: use successful scheduled runs of our existing news feed.
+  workflow_run:
+    workflows: ['Обновление финансовых новостей']
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: '17 6 * * *'
     - cron: '37 8 * * *'
@@ -30,7 +35,16 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (contains(github.event.workflow_run.created_at, 'T04:') ||
+       contains(github.event.workflow_run.created_at, 'T07:') ||
+       contains(github.event.workflow_run.created_at, 'T10:') ||
+       contains(github.event.workflow_run.created_at, 'T13:'))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -43,7 +57,7 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           POST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.post_id || '' }}
-          SEND: ${{ (github.event_name == 'schedule') || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Recover daily Telegram publisher') }}
+          SEND: ${{ (github.event_name == 'schedule') || (github.event_name == 'workflow_run') || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Recover daily Telegram publisher') }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -87,8 +101,8 @@ jobs:
                   raise SystemExit(0)
               selected = (manual_key, dict(queue)[manual_key])
           else:
-              if any(v.get('status') == 'sent' and v.get('mode', 'automatic') != 'manual' and editorial_day(datetime.fromisoformat(v['at'])) >= today for v in state.values()):
-                  print('Daily automatic post already sent; no duplicate.')
+              if any(v.get('status') == 'sent' and editorial_day(datetime.fromisoformat(v['at'])) >= today for v in state.values()):
+                  print('A post is already sent in this editorial day; automatic mode skips.')
                   raise SystemExit(0)
               selected = next(((k, v) for k, v in queue if k not in state), None)
           mode = 'manual' if manual_key else 'automatic'
