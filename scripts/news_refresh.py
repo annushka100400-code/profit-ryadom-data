@@ -1,5 +1,5 @@
 """Existing news-refresh workflow implementation. No secrets; only public headlines."""
-import datetime as dt, email.utils, html, json, os, re, tempfile, urllib.parse as up, urllib.request as ur, xml.etree.ElementTree as ET
+import datetime as dt, email.utils, html, hashlib, json, os, re, tempfile, urllib.parse as up, urllib.request as ur, xml.etree.ElementTree as ET
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from practical_news import enrich
@@ -171,10 +171,30 @@ def atomic(path,payload):
  with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
   f.write(raw);f.flush();os.fsync(f.fileno());tmp=f.name
  os.replace(tmp,path)
+# Migration authorized after the legacy n8n news writer was unpublished.
+# The historical original is retained in Git history, and the archive is untouched.
+LEGACY_OWNER='profit-github-actions-v2'
+APPROVED_PREVIOUS_BLOB='01f09481a187625be0d1a7144e9b4167df54ec75'
+def update_legacy(path,rows,now):
+ if not path.exists():
+  print('::warning::Legacy feed missing; refusing unexpected cutover');return False
+ raw=path.read_bytes()
+ blob=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
+ try:old=load(path)
+ except (ValueError,TypeError,AttributeError):print('::warning::Legacy feed malformed; retaining it');return False
+ if old.get('writer')!=LEGACY_OWNER and blob!=APPROVED_PREVIOUS_BLOB:
+  print('::warning::Unexpected legacy writer or content change; retaining prior feed');return False
+ result=[dict(r,title=r.get('displayTitle') or r['title']) for r in rows if r.get('homeEligible') and r.get('editorialReady') and stamp(r['activeUntil'])>=now][:60]
+ if old.get('writer')==LEGACY_OWNER and old.get('items')==result:
+  print(f'Legacy projection unchanged: {len(result)} practical stories');return True
+ # Intentional empty result only when no legitimate stories remain; do not
+ # republish expired or misleading advice just to fill the old layout.
+ atomic(path,dict(schemaVersion=1,category='news',writer=LEGACY_OWNER,updatedAt=iso(now),items=result))
+ print(f'Legacy projection updated: {len(result)} practical stories (real publication dates)')
+ return True
 def run(root,now,results=None):
  live=root/'news-v2.json';legacy=root/'news.json';archive=root/'news-archive.json';editor=root/'editorial-news.json'
  a,b,c=load(live,True),load(archive,True),load(editor,True)
- old=load(legacy,True)  # legacy n8n file is read-only for this workflow
  pins=[r for r in c['items'] if r.get('legacyBridge') is not True]
  if results is None:
   with ThreadPoolExecutor(max_workers=8) as pool:results=list(pool.map(lambda s:fetch(s,now),SOURCES))
@@ -199,7 +219,8 @@ def run(root,now,results=None):
  atomic(archive,dict(schemaVersion=1,category='news',homePolicyVersion=2,updatedAt=archive_updated,items=items))
  atomic(live,dict(schemaVersion=1,category='news',homePolicyVersion=2,updatedAt=updated,checkedAt=iso(now),items=active))
  # Compatibility bridge for the unchanged Tuqo renderer. Real dates only; it
- # independently accepts stories newer than 48h. Never write news.json.
+ # independently accepts stories newer than 48h. The controlled compatibility
+ # projection excludes all dry legacy headlines and preserves the original dates.
  # Preserve editorial pins unchanged. New v2 frontend ignores bridge rows as
  # it reads the authoritative, versioned data itself.
  bridge_positive=re.compile(r'зарплат|мрот|пособи|пенси|социальн.{0,30}выплат|налогов.{0,25}вычет|самозанят|трудоустрой|ваканси|рын(?:ок|ке) труда|потребительск.{0,20}цен|цен.{0,25}(продукт|бензин|жильё|жилье|тариф)|тариф.{0,15}жкх|мошенник|вклад|ключев.{0,15}ставк|ипотек|семейн.{0,20}капитал|материнск.{0,20}капитал|банковск.{0,20}(карт|перевод)|минимальн.{0,20}оплат|безработиц',re.I)
@@ -207,7 +228,8 @@ def run(root,now,results=None):
  bridge=[dict(r,title=r.get('displayTitle') or r['title'],legacyBridge=True) for r in active if now-stamp(r['published'])<dt.timedelta(hours=48) and bridge_positive.search(r.get('displayTitle') or r['title']) and not bridge_negative.search(r.get('displayTitle') or r['title'])][:6]
  bridge_payload=dict(schemaVersion=1,category='news',homePolicyVersion=2,updatedAt=iso(now),items=pins+bridge)
  atomic(editor,bridge_payload)
- print(f'Legacy bridge {len(bridge)} recent headlines; news.json unchanged')
+ update_legacy(legacy,active,now)
+ print(f'Legacy bridge {len(bridge)} recent headlines')
 
  print(f'Active={len(active)}, archive={len(items)}, RSS succeeded={successes}/{len(results)}')
 if __name__=='__main__':run(Path('.'),dt.datetime.now(UTC))
