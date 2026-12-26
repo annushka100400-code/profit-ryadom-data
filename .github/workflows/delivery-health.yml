@@ -2,9 +2,10 @@ name: Контроль доставки и свежести ПРОФИТ РЯД�
 on:
   schedule:
     - cron: '41 15 * * *'
+    - cron: '47 1-23/2 * * *' # watchdog of the same news writer, not a second feed
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/delivery-health.yml']
+    paths: ['.github/workflows/delivery-health.yml','scripts/news_watchdog.py']
 permissions:
   contents: read
 concurrency:
@@ -12,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '41 15 * * *')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -51,9 +53,9 @@ jobs:
           try:
               news=json.loads(fetch(base+'news-v2.json'))
               updated=dt(news.get('checkedAt',news['updatedAt']))
-              newest=max(dt(i['published']) for i in news['items'])
-              ok=news.get('schemaVersion')==1 and news.get('category')=='news' and now-timedelta(hours=12)<=updated<=now+timedelta(minutes=10) and now-timedelta(hours=48)<=newest<=now+timedelta(minutes=10)
-              report('Публичная лента новостей',ok,'Обновление '+updated.isoformat()+'; свежий материал '+newest.isoformat())
+              eligible=[i for i in news['items'] if i.get('editorialReady') is True and i.get('homeEligible') is True and dt(i['activeUntil'])>=now and all(i.get(k) for k in ('displayTitle','summary','benefit','primarySource'))]
+              ok=news.get('schemaVersion')==1 and news.get('homePolicyVersion')==2 and news.get('category')=='news' and now-timedelta(hours=3)<=updated<=now+timedelta(minutes=10) and bool(eligible)
+              report('Публичная лента новостей',ok,'Проверено '+updated.isoformat()+'; актуальных полезных материалов '+str(len(eligible)))
           except Exception as e:
               report('Публичная лента новостей',False,type(e).__name__)
           try:
@@ -92,3 +94,18 @@ jobs:
               for p in problems: print('::error::'+p)
               raise SystemExit(1)
           PY
+  news-watchdog:
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Recover only a delayed news refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/news_watchdog.py

@@ -2,6 +2,7 @@
 import datetime as dt, email.utils, html, json, os, re, tempfile, urllib.parse as up, urllib.request as ur, xml.etree.ElementTree as ET
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from practical_news import enrich
 UTC=dt.timezone.utc
 SOURCES=[
  ('Банк России','https://www.cbr.ru/rss/eventrss','cbr.ru'),
@@ -12,7 +13,7 @@ SOURCES=[
  ('Коммерсантъ','https://www.kommersant.ru/RSS/news.xml','kommersant.ru'),
  ('Интерфакс','https://www.interfax.ru/rss','interfax.ru'),
  ('РБК','https://rssexport.rbc.ru/rbcnews/news/30/full.rss','rbc.ru')]
-OFFICIAL={'cbr.ru','sfr.gov.ru','nalog.gov.ru','government.ru','mintrud.gov.ru'}
+OFFICIAL={'cbr.ru','sfr.gov.ru','nalog.gov.ru','government.ru','mintrud.gov.ru','genproc.gov.ru'}
 ALLOWED=OFFICIAL|{'kommersant.ru','interfax.ru','rbc.ru'}
 TOPICS=[
  ('Пенсии и выплаты',r'пенси|пособи|социальн.{0,30}(?:выплат|поддерж)|материнск.{0,20}капитал|единовременн.{0,20}выплат|детск.{0,20}выплат|индексаци.{0,20}(?:пенси|выплат)',9,30),
@@ -60,10 +61,12 @@ def urlkey(url):
 def clean(s):return ' '.join(html.unescape(re.sub(r'<[^>]+>',' ',s or '')).split())
 def normalize(row, now):
  try:
-  title=clean(row['title']); link=row['link']; key=urlkey(link); date=stamp(row['published'])
+  title=clean(row.get('sourceTitle') or row['title']); link=row['link']; key=urlkey(link); date=stamp(row['published'])
   if not title or len(title)>500 or date>now+dt.timedelta(minutes=5) or PROHIBIT.search(title):return None
   hit=next(((label,weight,days) for label,pat,weight,days in TOPICS if re.search(pat,title,re.I)),None)
   # Do not let RSS category alone make unrelated stories eligible.
+  if not hit and row.get('editorialVerified') is True:
+   hit=next(((label,weight,days) for label,pat,weight,days in TOPICS if label==row.get('topic')),None)
   if not hit:return None
   topic,importance,days=hit
   official=hostof(link) in OFFICIAL
@@ -81,8 +84,13 @@ def normalize(row, now):
   label=row.get('dateLabel')
   if not isinstance(label,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',label):
    label=(date+dt.timedelta(hours=3)).date().isoformat()
-  out=dict(title=title,source=clean(row.get('source') or hostof(link)),link=link,published=iso(date),dateLabel=label,topic=topic,score=score,activeUntil=iso(active),official=official)
-  out['homeEligible']=not HOME_EXCLUDE.search(title) and not (VOLATILE.search(title) and not official) and row.get('homeEligible') is not False and row.get('sourceStatus') not in ('404','410','unavailable')
+  out=dict(title=title,sourceTitle=title,source=clean(row.get('source') or hostof(link)),link=link,published=iso(date),dateLabel=label,topic=topic,score=score,activeUntil=iso(active),official=official)
+  editorial=enrich(row,title,official);out.update(editorial)
+  # Strict practical gate: no newspaper-only reporting, macro indicators or minor regional news.
+  out['homeEligible']=bool(editorial) and not HOME_EXCLUDE.search(title) and not (VOLATILE.search(title) and not official) and not (row.get('homeEligible') is False and row.get('reviewReason')) and row.get('sourceStatus') not in ('404','410','unavailable')
+  if editorial:out['score']+=10+(8 if editorial['editorialMode']=='reviewed' else 0)+(5 if editorial['practicalKey']=='fraud' else 0)
+  if row.get('primarySource'):out['primarySource']=row['primarySource']
+  if editorial:out['primarySource']=link
   for field in ('sourceStatus','reviewedUntil','reviewReason'):
    if field in row:out[field]=row[field]
   if row.get('editorialVerified') is True:out['editorialVerified']=True
@@ -120,13 +128,15 @@ def active_rows(items,now):
  rows=[x for x in items if x.get('homeEligible',True) and stamp(x['activeUntil'])>=now]
  def value(x):
   age=max(0,(now-stamp(x['published'])).total_seconds()/86400)
-  return x['score']+max(0,5-age/2)
+  return x['score']+max(0,5-age/2)+(4 if stamp(x['activeUntil'])-now<=dt.timedelta(days=7) else 0)
  rows.sort(key=lambda x:(value(x),x['published']),reverse=True)
- chosen=[]; counts={}
- for x in rows:
-  if counts.get(x['topic'],0)<2:chosen.append(x);counts[x['topic']]=counts.get(x['topic'],0)+1
-  if len(chosen)==5:break
- chosen += [x for x in rows if x not in chosen]
+ chosen=[]; counts={};seen=set()
+ # First cover distinct reader needs. Only then add a second story in a topic.
+ for max_per_topic in (1,2,60):
+  for x in rows:
+   event=x.get('practicalKey')
+   if not event or event in seen or counts.get(x['topic'],0)>=max_per_topic:continue
+   chosen.append(x);seen.add(event);counts[x['topic']]=counts.get(x['topic'],0)+1
  return chosen[:60]
 def fetch(src,now):
  name,url,host=src
@@ -146,7 +156,7 @@ def fetch(src,now):
    try:r['dateLabel']=email.utils.parsedate_to_datetime(r['published']).date().isoformat()
    except (ValueError,TypeError,AttributeError):pass
    y=normalize(r,now)
-   if y and stamp(y['published'])>=now-dt.timedelta(days=30):rows.append(y)
+   if y and y.get('editorialReady') and stamp(y['published'])>=now-dt.timedelta(days=30):rows.append(y)
   print(f'{name}: RSS={len(entries)}, approved={len(rows)}',flush=True)
   return True,rows
  except Exception as e:
@@ -171,18 +181,19 @@ def run(root,now,results=None):
  successes=sum(ok for ok,_ in results)
  if not successes:raise RuntimeError('All RSS sources failed; retaining files')
  fresh=[r for ok,rows in results if ok for r in rows]
- if not fresh:raise RuntimeError('No verified relevant RSS items; retaining files')
+ if not fresh:print('No new practical RSS topics; retaining reviewed archive and valid cards')
  # Load archived and current first, official editorial records next; never clear on outage.
- overrides={urlkey(r['link']):r for r in b['items']+c['items'] if r.get('homeEligible') is False or r.get('sourceStatus') in ('404','410','unavailable') or r.get('reviewedUntil')}
- items=merge_archive(b['items']+a['items']+pins+old['items']+fresh,now)
+ overrides={urlkey(r['link']):r for r in b['items']+c['items'] if (r.get('homeEligible') is False and r.get('reviewReason')) or r.get('sourceStatus') in ('404','410','unavailable') or r.get('reviewedUntil')}
+ items=merge_archive(pins+b['items']+a['items']+fresh,now)
  for x in items:
   lock=overrides.get(urlkey(x['link']))
-  if lock:
+  if lock and not (x.get('editorialVerified') and x.get('editorialReady') and x.get('sourceStatus')=='200'):
    for field in ('homeEligible','sourceStatus','reviewReason','reviewedUntil'):
     if field in lock:x[field]=lock[field]
    if lock.get('reviewedUntil'):x['activeUntil']=iso(min(stamp(x['activeUntil']),stamp(lock['reviewedUntil'])))
  active=active_rows(items,now)
- if not items or not active:raise RuntimeError('No usable items; retaining files')
+ if not items:raise RuntimeError('No usable archive; retaining files')
+ if not active:print('No active practical stories: showing a truthful empty/current status rather than dry filler')
  updated=iso(now) if active!=a['items'] else a.get('updatedAt',iso(now))
  archive_updated=iso(now) if items!=b['items'] else b.get('updatedAt',iso(now))
  atomic(archive,dict(schemaVersion=1,category='news',homePolicyVersion=2,updatedAt=archive_updated,items=items))
@@ -193,7 +204,7 @@ def run(root,now,results=None):
  # it reads the authoritative, versioned data itself.
  bridge_positive=re.compile(r'зарплат|мрот|пособи|пенси|социальн.{0,30}выплат|налогов.{0,25}вычет|самозанят|трудоустрой|ваканси|рын(?:ок|ке) труда|потребительск.{0,20}цен|цен.{0,25}(продукт|бензин|жильё|жилье|тариф)|тариф.{0,15}жкх|мошенник|вклад|ключев.{0,15}ставк|ипотек|семейн.{0,20}капитал|материнск.{0,20}капитал|банковск.{0,20}(карт|перевод)|минимальн.{0,20}оплат|безработиц',re.I)
  bridge_negative=re.compile(r'дивиденд|акци[ияй]|газпром|нефтяни|сверхприбыл|маховик|литв|белград|нбки|криптобирж|нба|футбол|штрафовал google|тенев.{0,20}доход|наркотик|арест|в германии|в иране|санкци|геополит|ипотек.{0,50}(упал|снизил|выдач)|банков.{0,20}ассоциаци',re.I)
- bridge=[dict(r,legacyBridge=True) for r in active if now-stamp(r['published'])<dt.timedelta(hours=48) and bridge_positive.search(r['title']) and not bridge_negative.search(r['title'])][:6]
+ bridge=[dict(r,title=r.get('displayTitle') or r['title'],legacyBridge=True) for r in active if now-stamp(r['published'])<dt.timedelta(hours=48) and bridge_positive.search(r.get('displayTitle') or r['title']) and not bridge_negative.search(r.get('displayTitle') or r['title'])][:6]
  bridge_payload=dict(schemaVersion=1,category='news',homePolicyVersion=2,updatedAt=iso(now),items=pins+bridge)
  atomic(editor,bridge_payload)
  print(f'Legacy bridge {len(bridge)} recent headlines; news.json unchanged')
