@@ -1,0 +1,305 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "ollama:tag:github.com,2008:Repository/658928958/v0.40.26",
+      "tool": "ollama",
+      "topic": "Локальные языковые модели",
+      "title": "v0.40.26",
+      "source": "https://github.com/ollama/ollama/releases/tag/v0.40.26",
+      "updated": "2026-12-25T00:38:52Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "rembg:tag:github.com,2008:Repository/286500101/v2.0.98",
+      "tool": "rembg",
+      "topic": "Изображения",
+      "title": "v2.0.98",
+      "source": "https://github.com/danielgatis/rembg/releases/tag/v2.0.98",
+      "updated": "2026-12-24T21:40:31Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@3.7.6",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@3.7.6",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%403.7.6",
+      "updated": "2026-12-24T08:30:23Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/stable",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "stable",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/stable",
+      "updated": "2026-12-24T08:28:14Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@3.8.2",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@3.8.2",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%403.8.2",
+      "updated": "2026-12-24T08:22:01Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@2.50.20",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@2.50.20",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%402.50.20",
+      "updated": "2026-12-24T08:21:23Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/v2",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "v2",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/v2",
+      "updated": "2026-12-24T08:21:19Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "ollama:tag:github.com,2008:Repository/658928958/v0.40.26-rc1",
+      "tool": "ollama",
+      "topic": "Локальные языковые модели",
+      "title": "v0.40.26-rc1",
+      "source": "https://github.com/ollama/ollama/releases/tag/v0.40.26-rc1",
+      "updated": "2026-12-24T04:00:55Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "ollama:tag:github.com,2008:Repository/658928958/v0.40.26-rc0",
+      "tool": "ollama",
+      "topic": "Локальные языковые модели",
+      "title": "v0.40.26-rc0",
+      "source": "https://github.com/ollama/ollama/releases/tag/v0.40.26-rc0",
+      "updated": "2026-12-24T01:23:21Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "comfyui:tag:github.com,2008:Repository/589831718/v0.50.0",
+      "tool": "comfyui",
+      "topic": "Изображения и видео",
+      "title": "v0.50.0",
+      "source": "https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.50.0",
+      "updated": "2026-12-23T23:44:35Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "rembg:tag:github.com,2008:Repository/286500101/v2.0.97",
+      "tool": "rembg",
+      "topic": "Изображения",
+      "title": "v2.0.97",
+      "source": "https://github.com/danielgatis/rembg/releases/tag/v2.0.97",
+      "updated": "2026-12-23T00:51:32Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "rembg:tag:github.com,2008:Repository/286500101/v2.0.96",
+      "tool": "rembg",
+      "topic": "Изображения",
+      "title": "v2.0.96",
+      "source": "https://github.com/danielgatis/rembg/releases/tag/v2.0.96",
+      "updated": "2026-12-23T00:33:48Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "rembg:tag:github.com,2008:Repository/286500101/v2.0.95",
+      "tool": "rembg",
+      "topic": "Изображения",
+      "title": "v2.0.95",
+      "source": "https://github.com/danielgatis/rembg/releases/tag/v2.0.95",
+      "updated": "2026-12-22T02:51:08Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "ollama:tag:github.com,2008:Repository/658928958/v0.40.25",
+      "tool": "ollama",
+      "topic": "Локальные языковые модели",
+      "title": "v0.40.25",
+      "source": "https://github.com/ollama/ollama/releases/tag/v0.40.25",
+      "updated": "2026-12-19T21:04:12Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "ollama:tag:github.com,2008:Repository/658928958/v0.40.25-rc0",
+      "tool": "ollama",
+      "topic": "Локальные языковые модели",
+      "title": "v0.40.25-rc0: Add muse-glimmer-1.5 (#20680)",
+      "source": "https://github.com/ollama/ollama/releases/tag/v0.40.25-rc0",
+      "updated": "2026-12-19T07:55:59Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "rembg:tag:github.com,2008:Repository/286500101/v2.0.94",
+      "tool": "rembg",
+      "topic": "Изображения",
+      "title": "v2.0.94",
+      "source": "https://github.com/danielgatis/rembg/releases/tag/v2.0.94",
+      "updated": "2026-12-18T21:19:54Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "comfyui:tag:github.com,2008:Repository/589831718/v0.49.3",
+      "tool": "comfyui",
+      "topic": "Изображения и видео",
+      "title": "v0.49.3",
+      "source": "https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.49.3",
+      "updated": "2026-12-18T19:03:43Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "comfyui:tag:github.com,2008:Repository/589831718/v0.49.2",
+      "tool": "comfyui",
+      "topic": "Изображения и видео",
+      "title": "v0.49.2",
+      "source": "https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.49.2",
+      "updated": "2026-12-16T19:29:14Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "piper:tag:github.com,2008:Repository/956792596/v1.9.2",
+      "tool": "piper",
+      "topic": "Озвучка",
+      "title": "v1.9.2",
+      "source": "https://github.com/OHF-Voice/piper1-gpl/releases/tag/v1.9.2",
+      "updated": "2026-12-15T20:33:43Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "comfyui:tag:github.com,2008:Repository/589831718/v0.49.1",
+      "tool": "comfyui",
+      "topic": "Изображения и видео",
+      "title": "v0.49.1",
+      "source": "https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.49.1",
+      "updated": "2026-12-15T02:51:13Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "comfyui:tag:github.com,2008:Repository/589831718/v0.49.0",
+      "tool": "comfyui",
+      "topic": "Изображения и видео",
+      "title": "v0.49.0",
+      "source": "https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.49.0",
+      "updated": "2026-12-15T01:20:26Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "piper:tag:github.com,2008:Repository/956792596/v1.9.1",
+      "tool": "piper",
+      "topic": "Озвучка",
+      "title": "v1.9.1",
+      "source": "https://github.com/OHF-Voice/piper1-gpl/releases/tag/v1.9.1",
+      "updated": "2026-12-11T17:18:57Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "piper:tag:github.com,2008:Repository/956792596/v1.9.0",
+      "tool": "piper",
+      "topic": "Озвучка",
+      "title": "v1.9.0",
+      "source": "https://github.com/OHF-Voice/piper1-gpl/releases/tag/v1.9.0",
+      "updated": "2026-12-03T19:57:00Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "whisper:tag:github.com,2008:Repository/541269386/v1.9.6",
+      "tool": "whisper",
+      "topic": "Распознавание речи",
+      "title": "v1.9.6",
+      "source": "https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6",
+      "updated": "2026-11-30T06:59:02Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "whisper:tag:github.com,2008:Repository/541269386/b5907",
+      "tool": "whisper",
+      "topic": "Распознавание речи",
+      "title": "b5907",
+      "source": "https://github.com/ggml-org/whisper.cpp/releases/tag/b5907",
+      "updated": "2026-11-20T15:50:39Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "whisper:tag:github.com,2008:Repository/541269386/v1.9.5",
+      "tool": "whisper",
+      "topic": "Распознавание речи",
+      "title": "v1.9.5",
+      "source": "https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.5",
+      "updated": "2026-10-07T12:41:42Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "whisper:tag:github.com,2008:Repository/541269386/b5454",
+      "tool": "whisper",
+      "topic": "Распознавание речи",
+      "title": "b5454",
+      "source": "https://github.com/ggml-org/whisper.cpp/releases/tag/b5454",
+      "updated": "2026-10-06T16:52:11Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "whisper:tag:github.com,2008:Repository/541269386/v1.9.4",
+      "tool": "whisper",
+      "topic": "Распознавание речи",
+      "title": "v1.9.4",
+      "source": "https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.4",
+      "updated": "2026-09-11T05:31:55Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "piper:tag:github.com,2008:Repository/956792596/v1.8.0",
+      "tool": "piper",
+      "topic": "Озвучка",
+      "title": "v1.8.0",
+      "source": "https://github.com/OHF-Voice/piper1-gpl/releases/tag/v1.8.0",
+      "updated": "2026-09-04T16:47:48Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "piper:tag:github.com,2008:Repository/956792596/v1.7.0",
+      "tool": "piper",
+      "topic": "Озвучка",
+      "title": "v1.7.0",
+      "source": "https://github.com/OHF-Voice/piper1-gpl/releases/tag/v1.7.0",
+      "updated": "2026-08-15T18:51:35Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    }
+  ]
+}

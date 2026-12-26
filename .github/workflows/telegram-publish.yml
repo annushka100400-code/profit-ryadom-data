@@ -82,6 +82,9 @@ jobs:
               ("trial-task", "Тестовое задание займёт весь выходной?\n\nДо начала уточните, что именно будут оценивать. Если просят оформить 20 карточек товара, можно ответить так.\n\n«Готова показать подход на одной карточке. Если нужен весь каталог, давайте обсудим сроки и оплату».\n\nСохраните переписку с договорённостями."),
               ("interview-back", "После собеседования обещали ответить в пятницу. Уже понедельник. Напомнить о себе?\n\nЕсли обещанный срок прошёл, я бы написал коротко.\n\n«Здравствуйте! В четверг мы обсуждали вакансию администратора. Мне по-прежнему интересна работа. Подскажите, когда ждать решения?»\n\nПока ждёте, продолжайте откликаться на другие подходящие вакансии.")
           ]
+          from scripts.ai_social import approved, telegram_rows
+          ai_approved = approved()
+          queue.extend(telegram_rows(ai_approved))
           assert len({key for key, _ in queue}) == len(queue), 'Duplicate queue IDs'
           path = Path('telegram-publication-state.json')
           state = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
@@ -127,9 +130,10 @@ jobs:
           channel = '@rabota_zdesss'
           key, message = selected
           routes = {'holiday-emerald-20261225':'/podrabotka-na-novogodnie-kanikuly.html', 'remote-checklist-01':'/remote.html', 'shift-time':'/remote.html'}
+          routes.update({x['id']:x['route'] for x in ai_approved})
           route = routes.get(key,'/vacancies.html')
           url = 'https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='telegram',utm_medium='social',utm_campaign='editorial',utm_content=key))
-          cta = 'Читать статью на ПРОФИТ РЯДОМ' if key == 'holiday-emerald-20261225' else 'Смотреть вакансии на ПРОФИТ РЯДОМ'
+          cta = 'Читать «ИИ с пользой»' if key.startswith('ai-') else ('Читать статью на ПРОФИТ РЯДОМ' if key == 'holiday-emerald-20261225' else 'Смотреть вакансии на ПРОФИТ РЯДОМ')
           title, sep, body_text = message.partition('\n\n')
           caption = '<b>'+html.escape(title)+'</b>'+sep+html.escape(body_text)+'\n\n<a href="'+html.escape(url,quote=True)+'">'+html.escape(cta)+'</a>'
           if len((message+'\n\n'+cta).encode('utf-16-le'))//2 > 1024:

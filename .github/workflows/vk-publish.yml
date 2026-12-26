@@ -65,6 +65,8 @@ jobs:
               ('vk-shift-pay-02','СРАВНИВАЕМ ПРЕДЛОЖЕНИЯ','Сколько стоит|ваш рабочий час?','Не забывайте о расходах','Разделите оплату за смену на время работы и дороги. Затем учтите затраты на транспорт и питание. Так можно сравнить предложения с разной длительностью смены и выбрать подходящий вариант без завышенных ожиданий.','/vacancies.html','Сравнить варианты работы','clock','#173F55','#80DCE0','#F4FFFF','#255B73'),
               ('vk-first-week-02','НОВАЯ РАБОТА','Перед первой|сменой','Проверьте договор и выплаты','До начала работы уточните официальное оформление, ответственного за график, порядок учёта смен и выплаты. Сохраните контакты работодателя и согласованные условия. Не соглашайтесь на непонятные удержания или переводы на чужие счета.','/vacancies.html','Посмотреть предложения работодателей','documents','#E9E8FA','#5946A3','#302762','#D6D0F0')
           ]
+          from scripts.ai_social import approved, vk_rows
+          posts.extend(vk_rows(approved()))
           assert len({p[0] for p in posts}) == len(posts)
           feed = Path('vk-rss/feed.xml')
           if not feed.is_file() or Path('vk-publication-state.json').exists():
@@ -163,7 +165,7 @@ jobs:
 
           def destination(p):
               route=p[5]
-              if route not in ('/vacancies.html','/remote.html','/courier.html','/podrabotka-na-novogodnie-kanikuly.html'):
+              if route not in ('/vacancies.html','/remote.html','/courier.html','/podrabotka-na-novogodnie-kanikuly.html','/earn-with-ai.html'):
                   raise SystemExit('Unexpected destination.')
               url='https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='vk',utm_medium='social',utm_campaign='editorial',utm_content=p[0]))
               req=urllib.request.Request(url,headers={'User-Agent':'ProfitRyadomRSS/1.0'})

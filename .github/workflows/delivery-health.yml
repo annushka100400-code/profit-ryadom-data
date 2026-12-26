@@ -49,8 +49,8 @@ jobs:
               return datetime.fromisoformat(s.replace('Z','+00:00')).astimezone(timezone.utc)
           base='https://raw.githubusercontent.com/annushka100400-code/profit-ryadom-data/main/'
           try:
-              news=json.loads(fetch(base+'news.json'))
-              updated=dt(news['updatedAt'])
+              news=json.loads(fetch(base+'news-v2.json'))
+              updated=dt(news.get('checkedAt',news['updatedAt']))
               newest=max(dt(i['published']) for i in news['items'])
               ok=news.get('schemaVersion')==1 and news.get('category')=='news' and now-timedelta(hours=12)<=updated<=now+timedelta(minutes=10) and now-timedelta(hours=48)<=newest<=now+timedelta(minutes=10)
               report('Публичная лента новостей',ok,'Обновление '+updated.isoformat()+'; свежий материал '+newest.isoformat())
@@ -59,7 +59,7 @@ jobs:
           try:
               page=fetch('https://profit-ryadom.com/').decode('utf-8')
               script=fetch('https://profit-ryadom.com/assets/pr-editorial-news-20261223.js').decode('utf-8')
-              report('Источник на главной', 'pr-editorial-news-20261223.js' in page and 'data-pr-hot' in page and 'news.json' in script and 'profit-ryadom-data' in script,'Проверка HTML и загрузчика; не проверяет визуальный рендер в браузере')
+              report('Источник на главной', 'pr-editorial-news-20261223.js' in page and 'data-pr-hot' in page and ('news-v2.json' in script or 'editorial-news.json' in script) and 'profit-ryadom-data' in script,'Проверка HTML и загрузчика; не проверяет визуальный рендер в браузере')
               report('Код Метрики', '114394182' in page and 'metrika' in page,'Проверка наличия счётчика; не измеряет посещаемость и согласие')
           except Exception as e:
               report('Главная страница',False,type(e).__name__)
