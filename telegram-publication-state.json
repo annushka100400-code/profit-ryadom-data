@@ -13,5 +13,10 @@
     "mode": "manual",
     "at": "2026-12-25T10:55:17.369647+00:00",
     "message_id": 27
+  },
+  "shift-checklist-01": {
+    "status": "reserved",
+    "mode": "automatic",
+    "at": "2026-12-26T09:59:45.811829+00:00"
   }
 }
