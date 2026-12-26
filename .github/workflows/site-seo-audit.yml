@@ -1,7 +1,7 @@
 name: Проверка поисковой готовности сайта
 on:
   schedule:
-    - cron: '10 4 * * 1,4'
+    - cron: '10 4 * * *'
   workflow_dispatch:
   push:
     paths:
@@ -24,6 +24,8 @@ jobs:
         run: |
           python3 - <<'PY'
           import concurrent.futures
+          import json
+          import re
           import os
           import sys
           import urllib.request
@@ -36,7 +38,7 @@ jobs:
           DOMAIN='profit-ryadom.com'
           OLD='profit-ryadom.tuqo.app'
           BASE='https://'+DOMAIN
-          CORE=['/','/vacancies.html','/remote.html','/courier.html']
+          CORE=['/','/vacancies.html','/remote.html','/courier.html','/hot-news.html']
           LIMIT=40
           user_agent='ProfitRyadomSEOAudit/1.0'
           class OwnedRedirect(urllib.request.HTTPRedirectHandler):
@@ -179,6 +181,21 @@ jobs:
               if 'noindex' in tokens or 'none' in tokens:
                   issues.append('noindex on expected indexable page')
               if not p.title: issues.append('missing title')
+              if url==BASE+'/':
+                  raw=body.decode('utf-8-sig')
+                  site_names=[]
+                  for block in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',raw,re.I|re.S):
+                      try:
+                          obj=json.loads(block)
+                          if isinstance(obj,dict):
+                              nodes=obj.get('@graph',[obj])
+                          else: nodes=obj if isinstance(obj,list) else []
+                          for node in nodes:
+                              if isinstance(node,dict) and node.get('@type')=='WebSite' and node.get('url')==url:
+                                  site_names.append(node.get('name',''))
+                      except (ValueError,TypeError): pass
+                  if not any(n.casefold()=='профит рядом' for n in site_names if isinstance(n,str)):
+                      issues.append('missing current-domain WebSite brand name')
               if p.old_links: issues.append(str(len(p.old_links))+' old-domain internal links')
               if robots:
                   for bot in ('Googlebot','YandexBot'):
