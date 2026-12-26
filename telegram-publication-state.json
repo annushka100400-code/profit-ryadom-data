@@ -15,8 +15,9 @@
     "message_id": 27
   },
   "shift-checklist-01": {
-    "status": "reserved",
+    "status": "sent",
     "mode": "automatic",
-    "at": "2026-12-26T09:59:45.811829+00:00"
+    "at": "2026-12-26T09:59:48.519289+00:00",
+    "message_id": 28
   }
 }
