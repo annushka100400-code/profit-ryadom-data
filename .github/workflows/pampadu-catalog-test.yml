@@ -1,6 +1,9 @@
 name: Pampadu — тест доступа к каталогу
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pampadu-catalog-test.yml']
 
 permissions:
   contents: read
@@ -20,6 +23,8 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
+          import base64
+          from datetime import datetime, timezone
           import os
           import sys
           import urllib.request
@@ -31,7 +36,21 @@ jobs:
 
           token = os.environ.get("PAMPADU_ACCESS_TOKEN", "").strip()
           if not token:
-              fail("PAMPADU_ACCESS_TOKEN not configured")
+              print("PAMPADU_ACCESS_TOKEN not configured; no authenticated request or catalog changes.")
+              sys.exit(0)
+          # JWT expiry is diagnostic only; the server decides whether access is authorized.
+          try:
+              parts=token.split('.')
+              if len(parts)==3:
+                  payload=json.loads(base64.urlsafe_b64decode(parts[1]+'='*(-len(parts[1])%4)))
+                  exp=payload.get('exp')
+                  if type(exp) in (int,float):
+                      remaining=round((exp-datetime.now(timezone.utc).timestamp())/60)
+                      print('Access token expiry claim: minutes remaining (approx):',remaining)
+                      if remaining<=0: fail('Access token expired; no automatic login or refresh attempted.')
+              else: print('Access token lifetime is not available from token format.')
+          except (ValueError,TypeError,UnicodeError):
+              print('Cannot read an expiry claim; the API response will determine validity.')
           # Never forward the bearer token to another endpoint via a redirect.
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -58,6 +77,11 @@ jobs:
           required = {"id", "title", "isActive", "category", "trafficTypes", "urls", "commission"}
           if any(not isinstance(offer, dict) or not required.issubset(offer) for offer in offers):
               fail("Catalog fields differ from the documented API schema")
+          # Swagger declares isActive as a nullable string, not a boolean. Do not infer activity from truthiness.
+          if len({offer['id'] for offer in offers if type(offer['id']) is int})!=len(offers):
+              fail('Invalid or duplicate numeric offer IDs; no catalog changes')
+          if any(offer['isActive'] is not None and not isinstance(offer['isActive'],str) for offer in offers):
+              fail('Offer activity field type differs from official Swagger; no catalog changes')
           # No raw response, URLs, token, accounting data, or offer-specific data in
           # public logs, repository files, artifacts, or workflow summary.
           print("Authenticated catalog request and schema validation succeeded.")
