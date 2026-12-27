@@ -243,8 +243,9 @@ jobs:
           PY
 
   tuqo_api:
-    # Existing workflow only. No additional schedule; API access is triggered by an intentional request.
-    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+    # Existing daily audit also verifies the native manifest for the backup system.
+    # The script forces probe mode on scheduled and manual dispatch events; no scheduled writes.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
