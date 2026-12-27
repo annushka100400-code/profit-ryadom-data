@@ -88,7 +88,7 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
-          import html, json, os, re, subprocess, urllib.request, urllib.error, urllib.parse, uuid
+          import html, json, os, re, subprocess, urllib.request, urllib.error, urllib.parse, uuid, hashlib
           from pathlib import Path
           from datetime import datetime, timezone, timedelta
           from zoneinfo import ZoneInfo
@@ -296,6 +296,11 @@ jobs:
                   check.verify()
           else:
               render(key, photo_path)
+          video_path = Path('social/voice-demo-vertical.mp4') if key == 'voice-tool-pilot-01' else None
+          if video_path is not None:
+              if not video_path.is_file() or hashlib.sha256(video_path.read_bytes()).hexdigest() != '80e27f2635173d35527fe526869f76a1c4bb424de5edd5d28788109bebacc4ea':
+                  raise SystemExit('Reviewed vertical demo is missing or changed; no publication.')
+              print('Verified 12-second vertical video demonstrating the actual tool.')
           if not send:
               print('Dry-run: Telegram connection and channel posting rights confirmed. Nothing sent.')
               raise SystemExit(0)
@@ -303,17 +308,23 @@ jobs:
           def send_photo():
               boundary = uuid.uuid4().hex
               body = bytearray()
-              for name, value in {'chat_id':channel, 'caption':caption, 'parse_mode':'HTML'}.items():
+              fields={'chat_id':channel, 'caption':caption, 'parse_mode':'HTML'}
+              if video_path is not None: fields['supports_streaming']='true'
+              for name, value in fields.items():
                   body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode('utf-8'))
-              body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="profit-card.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode('ascii'))
-              body.extend(photo_path.read_bytes())
+              if video_path is not None:
+                  body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="voice-demo.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode('ascii'))
+                  body.extend(video_path.read_bytes())
+              else:
+                  body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="profit-card.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode('ascii'))
+                  body.extend(photo_path.read_bytes())
               body.extend(f'\r\n--{boundary}--\r\n'.encode('ascii'))
-              req = urllib.request.Request('https://api.telegram.org/bot'+token+'/sendPhoto', data=bytes(body), headers={'Content-Type':'multipart/form-data; boundary='+boundary}, method='POST')
+              req = urllib.request.Request('https://api.telegram.org/bot'+token+('/sendVideo' if video_path is not None else '/sendPhoto'), data=bytes(body), headers={'Content-Type':'multipart/form-data; boundary='+boundary}, method='POST')
               try:
                   with urllib.request.urlopen(req, timeout=30) as response:
                       data=json.loads(response.read(1_000_000))
               except urllib.error.HTTPError as error:
-                  raise SystemExit(f'Telegram sendPhoto HTTP {error.code}; reservation retained.') from None
+                  raise SystemExit(f'Telegram media send HTTP {error.code}; reservation retained.') from None
               except Exception:
                   raise SystemExit('Telegram upload error; reservation retained.') from None
               if not data.get('ok') or 'message_id' not in data.get('result',{}):
@@ -339,5 +350,7 @@ jobs:
           state[key] = {'status':'sent', 'mode':mode, 'at':datetime.now(timezone.utc).isoformat(), 'message_id':result['message_id']}
           save_state('Record Telegram editorial post '+key)
           verify_caption(result)
+          if video_path is not None and not result.get('video'):
+              raise SystemExit('Media sent but Telegram did not confirm a video; inspect actual post, do not repeat.')
           print('Publication and clickable link confirmed:', key, 'Telegram message ID:', result['message_id'])
           PY
