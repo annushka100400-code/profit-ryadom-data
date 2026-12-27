@@ -78,6 +78,34 @@ jobs:
           except Exception:
               raise SystemExit('Telegram count unavailable; no private response printed.') from None
           PY
+      - name: Monitor approved external directory listing during 14-day pilot
+        continue-on-error: true
+        if: github.event_name == 'push' || (github.event_name == 'schedule' && github.event.schedule == '17 6 * * *')
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          from datetime import date, datetime
+          from zoneinfo import ZoneInfo
+          if datetime.now(ZoneInfo('Asia/Yekaterinburg')).date() > date(2027,1,10):
+              print('14-day external directory pilot ended; no request.')
+              raise SystemExit(0)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          try:
+              req=urllib.request.Request('https://telegramchannels.io/api/v1/channels/@rabota_zdesss',headers={'Accept':'application/json','User-Agent':'ProfitRyadomPublicDirectoryMonitor/1.0'})
+              with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as res: result=json.loads(res.read(500000))
+              c=result.get('channel',{})
+              if c.get('username')!='rabota_zdesss' or c.get('type')!='channel' or c.get('url')!='https://telegramchannels.io/channel/channel-ryuq8kgi':
+                  raise ValueError('Unexpected public listing')
+              print('External directory listing verified: https://telegramchannels.io/channel/channel-ryuq8kgi')
+              s=result.get('stats') or {}
+              fields={'public_members':c.get('members'),'avg_post_views':s.get('avgPostViews'),'median_post_views':s.get('medianPostViews'),'sample_posts':s.get('postViewsSample')}
+              print('Public directory snapshots (not attributable new subscribers):',json.dumps(fields))
+          except urllib.error.HTTPError as ex:
+              print('Directory monitor HTTP',ex.code,'; no re-submission or retry.')
+          except Exception:
+              print('Directory snapshot unavailable; no re-submission or retry.')
+          PY
       - name: Check and send one editorial post
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
