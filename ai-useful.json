@@ -40,7 +40,7 @@
       ],
       "reviewedAt": "2026-12-26",
       "validUntil": "2027-01-26T23:59:59+05:00",
-      "siteApproved": false,
+      "siteApproved": true,
       "socialApproved": false,
       "advertising": false,
       "route": "/earn-with-ai.html"
@@ -78,7 +78,7 @@
       ],
       "reviewedAt": "2026-12-26",
       "validUntil": "2027-01-26T23:59:59+05:00",
-      "siteApproved": false,
+      "siteApproved": true,
       "socialApproved": false,
       "advertising": false,
       "route": "/earn-with-ai.html"
@@ -116,7 +116,7 @@
       ],
       "reviewedAt": "2026-12-26",
       "validUntil": "2027-01-26T23:59:59+05:00",
-      "siteApproved": false,
+      "siteApproved": true,
       "socialApproved": false,
       "advertising": false,
       "route": "/earn-with-ai.html"
