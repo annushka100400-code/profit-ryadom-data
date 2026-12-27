@@ -53,6 +53,31 @@ jobs:
           ref: main
       - name: Install image renderer
         run: python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+      - name: Measure public Telegram subscriber baseline
+        continue-on-error: true
+        if: github.event_name == 'push' || (github.event_name == 'schedule' && github.event.schedule == '17 6 * * *')
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          token = os.environ.get('BOT_TOKEN', '')
+          if not re.fullmatch(r'\d+:[A-Za-z0-9_-]+', token):
+              raise SystemExit('Telegram connection missing; subscriber count unavailable.')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          try:
+              req=urllib.request.Request('https://api.telegram.org/bot'+token+'/getChatMemberCount',
+                  data=json.dumps({'chat_id':'@rabota_zdesss'}).encode(),headers={'Content-Type':'application/json'},method='POST')
+              with urllib.request.build_opener(NoRedirect()).open(req,timeout=18) as res: result=json.loads(res.read(100000))
+              count=result.get('result')
+              if result.get('ok') is not True or type(count) is not int or count < 0: raise ValueError()
+              print('Public Telegram channel member count:',count)
+          except urllib.error.HTTPError as error:
+              raise SystemExit('Telegram count HTTP '+str(error.code)+'; unavailable.') from None
+          except Exception:
+              raise SystemExit('Telegram count unavailable; no private response printed.') from None
+          PY
       - name: Check and send one editorial post
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -86,6 +111,7 @@ jobs:
           # New automatic material must have concrete practical value and pass approval checks.
           retired_generic_ids = {'reply-example', 'shift-time', 'cv-specific', 'trial-task', 'interview-back'}
           queue = [(key, body) for key, body in queue if key not in retired_generic_ids]
+          queue.append(('voice-tool-pilot-01', 'Озвучить текст бесплатно и скачать аудио?\n\nМы сделали инструмент, который превращает короткий текст на русском в WAV. Например, можно озвучить объявление, сообщение клиенту или небольшую презентацию. Введите до 500 символов, нажмите «Создать аудио», а затем «Скачать WAV». Регистрация не нужна; при первом запуске браузер скачает голосовую модель (около 90 МБ). Текст обрабатывается на устройстве.\n\nЕсли инструмент пригодился, отправьте эту публикацию тому, кому нужна озвучка. В канале будем показывать другие проверенные бесплатные инструменты.'))
           from scripts.ai_social import approved, telegram_rows
           ai_approved = approved()
           queue.extend(telegram_rows(ai_approved))
@@ -136,8 +162,11 @@ jobs:
           routes = {'holiday-emerald-20261225':'/podrabotka-na-novogodnie-kanikuly.html', 'remote-checklist-01':'/remote.html', 'shift-time':'/remote.html'}
           routes.update({x['id']:x['route'] for x in ai_approved})
           route = routes.get(key,'/vacancies.html')
-          url = 'https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='telegram',utm_medium='social',utm_campaign='editorial',utm_content=key))
+          if key == 'voice-tool-pilot-01': route = '/'
+          fragment = '#ozvuchka-teksta' if key == 'voice-tool-pilot-01' else ''
+          url = 'https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='telegram',utm_medium='social',utm_campaign='free_tools' if fragment else 'editorial',utm_content=key))+fragment
           cta = 'Читать «ИИ с пользой»' if key.startswith('ai-') else ('Читать статью на ПРОФИТ РЯДОМ' if key == 'holiday-emerald-20261225' else 'Смотреть вакансии на ПРОФИТ РЯДОМ')
+          if key == 'voice-tool-pilot-01': cta = 'Попробовать озвучку и скачать WAV'
           title, sep, body_text = message.partition('\n\n')
           caption = '<b>'+html.escape(title)+'</b>'+sep+html.escape(body_text)+'\n\n<a href="'+html.escape(url,quote=True)+'">'+html.escape(cta)+'</a>'
           if len((message+'\n\n'+cta).encode('utf-16-le'))//2 > 1024:
@@ -147,6 +176,8 @@ jobs:
               actual=urllib.parse.urlsplit(res.geturl())
               if res.status!=200 or actual.hostname!='profit-ryadom.com' or actual.path!=route:
                   raise SystemExit('Article or catalog URL is not the expected destination.')
+              if fragment and b'id="ozvuchka-teksta"' not in res.read(4_000_001):
+                  raise SystemExit('Voice tool missing from live page.')
           def verify_caption(result):
               if not isinstance(result,dict) or not any(e.get('type')=='text_link' and e.get('url')==url for e in result.get('caption_entities',[])):
                   raise SystemExit('Telegram did not confirm clickable caption link; inspect message.')
@@ -189,6 +220,7 @@ jobs:
           def font(n,b=True): return ImageFont.truetype(F+('-Bold.ttf' if b else '.ttf'),n)
           def render(key, path):
               specs={
+                'voice-tool-pilot-01': ('БЕСПЛАТНЫЙ ИНСТРУМЕНТ', ['Текст в голос','Скачать WAV'], 'Русская озвучка без регистрации', 'laptop'),
                 'job-checklist-01': ('ПЕРЕД ОТКЛИКОМ', ['3 вопроса','работодателю'], 'Проверьте условия заранее', 'check'),
                 'remote-checklist-01': ('БЕЗОПАСНАЯ УДАЛЁНКА', ['Работа онлайн','без обмана'], 'Не отдавайте деньги и коды', 'laptop'),
                 'shift-checklist-01': ('ГИБКИЙ ГРАФИК', ['Подработка','на несколько смен'], 'Уточните оплату и график', 'calendar'),
@@ -241,6 +273,19 @@ jobs:
                       for y in (310,345,380):
                           d.rounded_rectangle((x,y,x+21,y+15),radius=4,fill='#91B5A7')
                   d.rounded_rectangle((855,345,876,360),radius=4,fill='#0B574A')
+              if key == 'voice-tool-pilot-01':
+                  # A distinct light, coral-accented editorial card, not the repeated green template.
+                  im=Image.new('RGB',(1080,640),'#F7F1E8'); d=ImageDraw.Draw(im)
+                  d.rounded_rectangle((38,38,1042,602),radius=36,fill='#FFFDF8',outline='#E2CEC0',width=3)
+                  d.text((70,74),'ПРОФИТ РЯДОМ  /  ИИ С ПОЛЬЗОЙ',font=font(25),fill='#A04939')
+                  d.text((66,174),'Текст в голос',font=font(78),fill='#163A43')
+                  d.text((68,270),'Скачать WAV',font=font(64),fill='#163A43')
+                  d.rounded_rectangle((70,415,660,491),radius=18,fill='#E9F1EC')
+                  d.text((90,434),'Бесплатно • без регистрации',font=font(27),fill='#163A43')
+                  d.ellipse((744,166,1004,426),fill='#F5D9C9')
+                  for i,h in enumerate([38,68,120,164,92,138,68,38]):
+                      x=776+26*i; d.rounded_rectangle((x,296-h//2,x+14,296+h//2),radius=6,fill='#A04939')
+                  d.text((70,544),'profit-ryadom.com',font=font(27,False),fill='#A04939')
               im.save(path,format='JPEG',quality=90,optimize=True)
           photo_path = Path('/tmp/profit-telegram-card.jpg')
           if key == 'holiday-emerald-20261225':
