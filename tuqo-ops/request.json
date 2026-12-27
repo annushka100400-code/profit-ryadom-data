@@ -1,0 +1,4 @@
+{
+  "mode": "probe",
+  "purpose": "Read-only check of existing project-scoped Tuqo API credential; no site writes."
+}
