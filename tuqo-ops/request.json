@@ -1,4 +1,5 @@
 {
   "mode": "probe",
-  "purpose": "Read-only check of existing project-scoped Tuqo API credential; no site writes."
+  "purpose": "Verify owner-configured GitHub secret; read only, no site writes.",
+  "requested_at": "2026-12-27T17:47:43.494Z"
 }
