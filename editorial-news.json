@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "category": "news",
   "homePolicyVersion": 2,
-  "updatedAt": "2026-12-27T01:27:56Z",
+  "updatedAt": "2026-12-27T08:44:51Z",
   "items": [
     {
       "title": "Банк России сохранил ключевую ставку на уровне 14% годовых",
@@ -183,30 +183,6 @@
       "primarySource": "https://epp.genproc.gov.ru/ru/proc_59/activity/legal-education/explain/e8777929/",
       "sourceStatus": "200",
       "reviewedUntil": "2027-01-31T18:59:59Z",
-      "editorialVerified": true,
-      "legacyBridge": true
-    },
-    {
-      "title": "Пенсионерам: где узнать, как защитить деньги и оформить меры поддержки",
-      "sourceTitle": "Соцфонд: центры общения старшего поколения приняли почти 1,5 миллиона посетителей",
-      "source": "Социальный фонд России",
-      "link": "https://sfr.gov.ru/press_center/news~2026/12/25/287830",
-      "published": "2026-12-25T06:37:00Z",
-      "dateLabel": "2026-12-25",
-      "topic": "Пенсии и выплаты",
-      "score": 30,
-      "activeUntil": "2027-01-25T18:59:59Z",
-      "official": true,
-      "displayTitle": "Пенсионерам: где узнать, как защитить деньги и оформить меры поддержки",
-      "summary": "В центрах общения старшего поколения Соцфонда проводят занятия по компьютерной и финансовой грамотности, консультации о мерах поддержки и безопасности.",
-      "benefit": "Уточните ближайший центр и расписание занятий в региональном отделении Соцфонда.",
-      "practicalKey": "senior-financial-help",
-      "editorialReady": true,
-      "editorialMode": "reviewed",
-      "homeEligible": true,
-      "primarySource": "https://sfr.gov.ru/press_center/news~2026/12/25/287830",
-      "sourceStatus": "200",
-      "reviewedUntil": "2027-01-25T18:59:59Z",
       "editorialVerified": true,
       "legacyBridge": true
     }
