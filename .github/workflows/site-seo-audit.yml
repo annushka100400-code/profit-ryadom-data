@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - '.github/workflows/site-seo-audit.yml'
+      - 'tuqo-ops/request.json'
 
 permissions:
   contents: read
@@ -240,3 +241,21 @@ jobs:
           print('SEO audit issues:',len(findings))
           sys.exit(int(bool(findings)))
           PY
+
+  tuqo_api:
+    # Existing workflow only. No additional schedule; API access is triggered by an intentional request.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Scope-check Tuqo credential and process reviewed request
+        env:
+          TUQO_API_KEY: ${{ secrets.TUQO_API_KEY }}
+        run: python3 scripts/tuqo_site_patch.py
