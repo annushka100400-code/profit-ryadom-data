@@ -1,5 +1,5 @@
 {
-  "mode": "probe",
-  "purpose": "Verify owner-configured GitHub secret; read only, no site writes.",
-  "requested_at": "2026-12-27T17:47:43.494Z"
+  "mode": "plan",
+  "purpose": "Verify complete native site and calculate SEO correction fingerprint; no publication.",
+  "requested_at": "2026-12-27T17:48:50.265Z"
 }
