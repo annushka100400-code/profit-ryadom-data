@@ -65,6 +65,9 @@ jobs:
               ('vk-shift-pay-02','СРАВНИВАЕМ ПРЕДЛОЖЕНИЯ','Сколько стоит|ваш рабочий час?','Не забывайте о расходах','Разделите оплату за смену на время работы и дороги. Затем учтите затраты на транспорт и питание. Так можно сравнить предложения с разной длительностью смены и выбрать подходящий вариант без завышенных ожиданий.','/vacancies.html','Сравнить варианты работы','clock','#173F55','#80DCE0','#F4FFFF','#255B73'),
               ('vk-first-week-02','НОВАЯ РАБОТА','Перед первой|сменой','Проверьте договор и выплаты','До начала работы уточните официальное оформление, ответственного за график, порядок учёта смен и выплаты. Сохраните контакты работодателя и согласованные условия. Не соглашайтесь на непонятные удержания или переводы на чужие счета.','/vacancies.html','Посмотреть предложения работодателей','documents','#E9E8FA','#5946A3','#302762','#D6D0F0')
           ]
+          # Keep published RSS history intact; do not append more generic advice just to fill a slot.
+          retired_generic_ids = {'vk-start-jan-02', 'vk-remote-setup-02', 'vk-shift-pay-02', 'vk-first-week-02'}
+          posts = [post for post in posts if post[0] not in retired_generic_ids]
           from scripts.ai_social import approved, vk_rows
           posts.extend(vk_rows(approved()))
           assert len({p[0] for p in posts}) == len(posts)
