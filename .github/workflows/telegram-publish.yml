@@ -82,6 +82,10 @@ jobs:
               ("trial-task", "Тестовое задание займёт весь выходной?\n\nДо начала уточните, что именно будут оценивать. Если просят оформить 20 карточек товара, можно ответить так.\n\n«Готова показать подход на одной карточке. Если нужен весь каталог, давайте обсудим сроки и оплату».\n\nСохраните переписку с договорённостями."),
               ("interview-back", "После собеседования обещали ответить в пятницу. Уже понедельник. Напомнить о себе?\n\nЕсли обещанный срок прошёл, я бы написал коротко.\n\n«Здравствуйте! В четверг мы обсуждали вакансию администратора. Мне по-прежнему интересна работа. Подскажите, когда ждать решения?»\n\nПока ждёте, продолжайте откликаться на другие подходящие вакансии.")
           ]
+          # Retain previously sent and manually reviewed rows without recycling generic tips.
+          # New automatic material must have concrete practical value and pass approval checks.
+          retired_generic_ids = {'reply-example', 'shift-time', 'cv-specific', 'trial-task', 'interview-back'}
+          queue = [(key, body) for key, body in queue if key not in retired_generic_ids]
           from scripts.ai_social import approved, telegram_rows
           ai_approved = approved()
           queue.extend(telegram_rows(ai_approved))
