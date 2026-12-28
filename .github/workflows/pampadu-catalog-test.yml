@@ -36,7 +36,8 @@ jobs:
           PAMPADU_SYNC_ENV_WRITER: ${{ secrets.PAMPADU_SYNC_ENV_WRITER }}
           PAMPADU_SYNC_CACHE_KEY: ${{ secrets.PAMPADU_SYNC_CACHE_KEY }}
           PAMPADU_SYNC_WRITER_EXPIRES_UTC: ${{ vars.PAMPADU_SYNC_WRITER_EXPIRES_UTC }}
-          CACHE_AUDIT_ONLY: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Check current site offer references against verified encrypted catalog' }}
+          CACHE_AUDIT_ONLY: ${{ github.event_name == 'push' && (github.event.head_commit.message == 'Check current site offer references against verified encrypted catalog' || github.event.head_commit.message == 'One-time private assortment audit cache only 2026-12-29') }}
+          FULL_CATALOG_AUDIT: ${{ github.event_name == 'push' && github.event.head_commit.message == 'One-time private assortment audit cache only 2026-12-29' }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -403,6 +404,135 @@ jobs:
                   print("::warning::Public site audit incomplete; do not infer missing site links.")
               print("Comparisons are read-only; exact link match or query ERID does not establish approval or reporting.")
           
+          def audit_catalog_revision(snapshot, raw, writer, key_string):
+              # One-time read-only audit. No writes to Pampadu, secrets, repository, or site.
+              from collections import Counter, defaultdict
+              from html.parser import HTMLParser
+              from html import unescape
+              import concurrent.futures
+              import xml.etree.ElementTree as ET
+              import math
+              def clean(value, maxlen=200):
+                  if not isinstance(value,str): return None
+                  value=' '.join(value.split())[:maxlen]
+                  if re.search(r'https?://|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b',value):
+                      value=re.sub(r'https?://\S+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b','[removed]',value)
+                  return value
+              def finite(v):
+                  return v if type(v) in (float,int) and math.isfinite(v) else None
+              def safe_category(c):
+                  if isinstance(c,str): return {'title':clean(c),'subcategories':[]}
+                  if isinstance(c,dict):
+                      return {'title':clean(c.get('title')),'subcategories':[clean(s.get('title') if isinstance(s,dict) else s) for s in (c.get('subcategories') or []) if isinstance(s,(dict,str))]}
+                  return {'title':None,'subcategories':[]}
+              def walk(v):
+                  if isinstance(v,str): yield v
+                  elif isinstance(v,dict):
+                      for k,value in v.items(): yield from walk(value)
+                  elif isinstance(v,list):
+                      for value in v: yield from walk(value)
+              def tsig(s):
+                  try:
+                      u=urllib.parse.urlsplit(unescape(s)); q=dict(urllib.parse.parse_qsl(u.query,keep_blank_values=True))
+                      if u.scheme!='https' or u.hostname!='trk.ppdu.ru' or u.username or u.password:return None
+                      return u.path,tuple(sorted(q.items())),int(q['oid']) if str(q.get('oid','')).isdigit() else None,bool(q.get('erid'))
+                  except (ValueError,TypeError):return None
+              offers=validate(snapshot['offers']); byid={o['id']:o for o in offers}; exact=defaultdict(set); short=defaultdict(set)
+              rows=[]
+              for o in offers:
+                  oid=o['id']; cat=safe_category(o.get('category'))
+                  for link in walk(o.get('urls')):
+                      sig=tsig(link)
+                      if sig:
+                          exact[sig[:2]].add(oid)
+                          if sig[0] not in ('/click','/click/','/'): short[sig[0]].add(oid)
+                  m=o.get('performanceMetrics') or {}; m=m if isinstance(m,dict) else {}
+                  goals=[]
+                  for g in o.get('goals') or []:
+                      if isinstance(g,dict):goals.append({'name':clean(g.get('goalName')),'fixed':g.get('isFixedPayment') if type(g.get('isFixedPayment')) is bool else None,'commission':finite(g.get('commission')),'legalCommission':finite(g.get('legalEntityCommission'))})
+                  rows.append({'id':oid,'title':clean(o.get('title')),'category':cat,'status':safe_status(o.get('isActive')),'commission':finite(o.get('commission')),'targetAction':clean(o.get('targetAction')),'goals':goals,'trafficTypes':[clean(x) for x in (o.get('trafficTypes') or []) if isinstance(x,str)],'metrics':{k:finite(m.get(k)) for k in ('ar','cr','epc','epl')},'bankName':clean(o.get('bankName')),'hasUrls':bool(o.get('urls')),'hasDisclaimer':bool(o.get('disclaimer'))})
+              # Fetch official taxonomy only once under the already valid access token. No refresh; no logging response.
+              categories=None; category_status='not_requested'
+              try:
+                  state=parse_state(raw)
+                  if not state['pending_refresh']:
+                      code,_,body=raw_get(PAMP+'/Offers/GetCategories',{'Accept':'application/json','Authorization':'Bearer '+state['accessToken']},1_000_000)
+                      category_status=str(code)
+                      if code==200:
+                          raw_categories=decode(body)
+                          if isinstance(raw_categories,dict):categories={clean(k):[clean(v) for v in x if isinstance(v,str)] for k,x in raw_categories.items() if isinstance(k,str) and isinstance(x,list)}
+              except SafeError:category_status='not_available'
+              # Check only our actual public category routes; never request tracking links, widget clicks or forms.
+              fixed={'/','/vacancies.html','/remote.html','/courier.html','/international.html','/finance.html','/debit-cards.html','/credit-cards.html','/cash-loans.html','/microloans.html','/savings.html','/mortgage.html','/insurance.html','/investments.html','/business-finance.html','/deals.html','/hot-news.html','/news.html','/finance-2027.html','/rabota-permskiy-kray.html','/rabota-s-prozhivaniem.html','/rabota-dlya-priezzhayushchih.html','/vahta-pereezd.html'}
+              try:
+                  code,_,body=raw_get('https://profit-ryadom.com/sitemap.xml',{'Accept':'application/xml','User-Agent':'ProfitRyadomOfferAudit/1.0'},2000000)
+                  if code==200:
+                      for node in ET.fromstring(body).iter():
+                          if node.tag.rsplit('}',1)[-1]!='loc' or not node.text:continue
+                          u=urllib.parse.urlsplit(node.text)
+                          if u.hostname=='profit-ryadom.com' and re.fullmatch(r'/(?:[a-z0-9-]+\.html)?',u.path) and not u.path.startswith('/jobicy-') and u.path not in ('/index.html','/404.html','/offline.html','/mobile-test.html'):fixed.add(u.path)
+              except Exception:pass
+              class Page(HTMLParser):
+                  def __init__(self):super().__init__(convert_charrefs=True); self.heading=None; self.buffer=[];self.headings=[];self.widgets=[];self.anchors=[]
+                  def handle_starttag(self,tag,attrs):
+                      a=dict(attrs)
+                      if tag in ('title','h1','h2','h3') and len(self.headings)<30:self.heading=tag;self.buffer=[]
+                      if tag=='a' and a.get('href'):self.anchors.append(a['href'])
+                      for k in ('data-pampadu-url','src'):
+                          u=a.get(k)
+                          if isinstance(u,str) and (k=='data-pampadu-url' or tag=='iframe'):
+                              try:
+                                  host=urllib.parse.urlsplit(u).hostname or ''
+                                  if 'ppdu.ru' in host or 'pampadu.ru' in host:self.widgets.append({'tag':tag,'kind':k,'host':host})
+                              except Exception:pass
+                  def handle_data(self,d):
+                      if self.heading:self.buffer.append(d)
+                  def handle_endtag(self,tag):
+                      if tag==self.heading:
+                          v=clean(' '.join(self.buffer),150)
+                          if v:self.headings.append([tag,v])
+                          self.heading=None;self.buffer=[]
+              def one(path):
+                  try:
+                      code,headers,body=raw_get('https://profit-ryadom.com'+path,{'Accept':'text/html','User-Agent':'ProfitRyadomOfferAudit/1.0 (read-only audit)'},4_000_000)
+                      if code!=200 or 'text/html' not in headers.get('Content-Type','').lower():return {'path':path,'http':code}
+                      text=body.decode('utf-8'); p=Page();p.feed(text)
+                      sigs=set()
+                      for s in p.anchors+re.findall(r'https://trk\.ppdu\.ru/[^\s"\'<>\\]+',unescape(text).replace('\\u0026','&').replace('\\/','/')):
+                          sig=tsig(s)
+                          if sig:sigs.add(sig)
+                      matches=set(); missing=set(); unmatched=set(); changed=set()
+                      for path0,qp,oid,erid in sigs:
+                          ids=exact.get((path0,qp),set())
+                          if oid is not None:
+                              if oid not in byid:missing.add(oid)
+                              else:
+                                  matches.add(oid)
+                                  if oid not in ids:changed.add(oid)
+                          elif len(ids)==1:matches.update(ids)
+                          elif len(short.get(path0,set()))==1:
+                              i=next(iter(short[path0]));matches.add(i);changed.add(i)
+                          else:unmatched.add((path0,qp))
+                      return {'path':path,'http':200,'headings':p.headings,'widgetSlots':p.widgets,'matchedOfferIds':sorted(matches),'missingOfferIds':sorted(missing),'differingLinks':sorted(changed),'unmatchedShortCount':len(unmatched),'affiliateReferenceCount':len(sigs),'referencesWithErid':sum(x[3] for x in sigs),'dynamicWidgetScript':bool(re.search(r'pampadu-widget|ppdwiOffer|data-pampadu-url',text))}
+                  except Exception:return {'path':path,'http':'unavailable'}
+              with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool: pages=list(pool.map(one,sorted(fixed)))
+              report={'timestamp':snapshot.get('retrievedAt'),'counts':snapshot.get('changes',{}).get('counts'), 'addedIds':snapshot.get('changes',{}).get('addedIds'), 'missingIds':snapshot.get('changes',{}).get('missingIds'),'modified':snapshot.get('changes',{}).get('modified'), 'taxonomyStatus':category_status,'taxonomy':categories,'rows':rows,'pages':pages,'dataLimitations':'No URL tokens or raw descriptions exported. API gives no personal site entitlement or payout duration; public card/approval archive needed.'}
+              payload=json_bytes(report)
+              state=parse_state(raw)
+              for val in (state['accessToken'],state['refreshToken'],writer,key_string):
+                  if val and val.encode('ascii') in payload:stop('Secret-like content in audit report; abort export')
+              blob=zlib.compress(payload,9)
+              # Encrypt with ephemeral Dot-generated public key. Secret key exists only in Dot cloud.
+              lib=ctypes.cdll.LoadLibrary(ctypes.util.find_library('sodium')); lib.sodium_init()
+              lib.crypto_box_seal.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_ulonglong,ctypes.c_void_p];lib.crypto_box_seal.restype=ctypes.c_int
+              pk=base64.b64decode('Ft8TBz4D9OgYypZOi2mNiS3BprJVUlyUUEw7pcg1vBM=',validate=True)
+              out=ctypes.create_string_buffer(len(blob)+48)
+              if lib.crypto_box_seal(out,blob,len(blob),pk):stop('Audit encryption failed')
+              coded=base64.b64encode(out.raw).decode('ascii')
+              chunks=[coded[i:i+4000] for i in range(0,len(coded),4000)]
+              print('Encrypted private audit prepared; records:',len(rows),'pages:',len(pages),'taxonomy status:',category_status,'chunks:',len(chunks))
+              for i,chunk in enumerate(chunks): print('PRIVATE_CATALOG_AUDIT_CHUNK_'+str(i+1)+'_OF_'+str(len(chunks))+': '+chunk)
+
           def difference(previous,current):
               before={o["id"]:o for o in previous}
               after={o["id"]:o for o in current}
@@ -580,7 +710,10 @@ jobs:
                   print("::warning::"+warning+"; days remaining: "+str(remaining))
               if os.environ.get('CACHE_AUDIT_ONLY','').lower()=='true':
                   if previous is None: stop('No verified encrypted catalog for cache-only audit')
-                  audit_public_refs(previous['offers'])
+                  if os.environ.get('FULL_CATALOG_AUDIT','').lower()=='true':
+                      audit_catalog_revision(previous,raw,writer,key_string)
+                  else:
+                      audit_public_refs(previous['offers'])
                   print('Cache-only site audit: no Pampadu request or token rotation.')
                   return
               state=parse_state(raw)
