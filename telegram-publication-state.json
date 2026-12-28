@@ -33,8 +33,9 @@
     "message_id": 30
   },
   "own-services-catalogue-20261228": {
-    "status": "reserved",
+    "status": "sent",
     "mode": "one_time_own_services",
-    "at": "2026-12-28T12:53:01.252588+00:00"
+    "at": "2026-12-28T12:53:02.897420+00:00",
+    "message_id": 31
   }
 }
