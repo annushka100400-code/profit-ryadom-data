@@ -36,6 +36,7 @@ jobs:
           PAMPADU_SYNC_ENV_WRITER: ${{ secrets.PAMPADU_SYNC_ENV_WRITER }}
           PAMPADU_SYNC_CACHE_KEY: ${{ secrets.PAMPADU_SYNC_CACHE_KEY }}
           PAMPADU_SYNC_WRITER_EXPIRES_UTC: ${{ vars.PAMPADU_SYNC_WRITER_EXPIRES_UTC }}
+          CACHE_AUDIT_ONLY: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Check current site offer references against verified encrypted catalog' }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -311,6 +312,92 @@ jobs:
                   ids.add(offer["id"])
               return sorted(offers,key=lambda x:x["id"])
           
+
+          # Audit only own site's public HTML; NEVER visit affiliate links.
+          SITE_PAGES=("/", "/vacancies.html", "/remote.html", "/courier.html",
+                      "/international.html", "/finance.html", "/debit-cards.html")
+          KNOWN_STATUS={
+              "active":"active","enabled":"active","true":"true_string","1":"one_string",
+              "inactive":"inactive","disabled":"inactive","paused":"inactive","closed":"inactive",
+              "false":"false_string","0":"zero_string",
+              "активен":"active","активный":"active","действует":"active",
+              "неактивен":"inactive","неактивный":"inactive","приостановлен":"inactive","закрыт":"inactive",
+              "доступен":"available","недоступен":"unavailable","available":"available","unavailable":"unavailable"
+          }
+          def safe_status(value):
+              if value is None: return "null"
+              return KNOWN_STATUS.get(value.strip().casefold(),"unrecognized")
+          
+          def public_tracker(url):
+              try:
+                  u=urllib.parse.urlsplit(url)
+                  if u.scheme!="https" or u.hostname!="trk.ppdu.ru" or u.username or u.password:
+                      return None
+                  pairs=urllib.parse.parse_qsl(u.query,keep_blank_values=True,max_num_fields=40)
+                  q=dict(pairs)
+                  oid=q.get("oid","")
+                  if not re.fullmatch(r"\d{1,8}",oid): return None
+                  return int(oid),(u.path,tuple(sorted(pairs))),bool(q.get("erid"))
+              except (ValueError,TypeError):
+                  return None
+          
+          def public_refs(html):
+              import html as html_lib
+              html=html_lib.unescape(html).replace("\\u0026","&").replace("\\/","/")
+              for link in re.findall(r"https://trk\.ppdu\.ru/[^\s\"'<>\\]+",html):
+                  ref=public_tracker(link)
+                  if ref: yield ref
+          
+          def catalog_trackers(value):
+              if isinstance(value,str):
+                  ref=public_tracker(value)
+                  if ref: yield ref
+              elif isinstance(value,list):
+                  for v in value: yield from catalog_trackers(v)
+              elif isinstance(value,dict):
+                  for v in value.values(): yield from catalog_trackers(v)
+          
+          def summarize_offer_refs(offers,refs):
+              from collections import Counter
+              by_id={o["id"]:o for o in offers}
+              status_counts=Counter(safe_status(o["isActive"]) for o in offers)
+              all_refs=set(refs)
+              public_ids={r[0] for r in all_refs}
+              found=public_ids & by_id.keys()
+              public_status=Counter(safe_status(by_id[i]["isActive"]) for i in found)
+              missing=sorted(public_ids-by_id.keys())
+              inactive=sorted(i for i in found if safe_status(by_id[i]["isActive"]) in ("inactive","unavailable"))
+              exact=set()
+              for i in found:
+                  for _,signature,_ in catalog_trackers(by_id[i].get("urls")):
+                      exact.add((i,signature))
+              return {"catalogStatusCounts":dict(status_counts),
+                      "publicReferenceCount":len(all_refs),"publicOfferIds":len(public_ids),
+                      "idsInCatalog":len(found),"publicStatusCounts":dict(public_status),
+                      "missingPublicIds":missing,"explicitInactivePublicIds":inactive,
+                      "publicLinksWithEridQuery":sum(r[2] for r in all_refs),
+                      "publicLinksExactlyInCatalogUrls":sum((r[0],r[1]) in exact for r in all_refs)}
+          
+          def audit_public_refs(offers,get=raw_get):
+              refs=set(); ok=0
+              for path in SITE_PAGES:
+                  try:
+                      code,headers,body=get("https://profit-ryadom.com"+path,
+                          {"Accept":"text/html","User-Agent":"ProfitRyadomOfferAudit/1.0"},4_000_000)
+                      if code!=200 or "text/html" not in headers.get("Content-Type","").lower(): continue
+                      refs.update(public_refs(body.decode("utf-8")))
+                      ok+=1
+                  except Exception:
+                      # An unavailable page must not be interpreted as removal.
+                      continue
+              result=summarize_offer_refs(offers,refs)
+              result["sitePagesChecked"]=ok
+              result["sitePagesExpected"]=len(SITE_PAGES)
+              print("Public-site catalog comparison (no affiliate requests; no private links or rates):",json.dumps(result,sort_keys=True))
+              if ok!=len(SITE_PAGES):
+                  print("::warning::Public site audit incomplete; do not infer missing site links.")
+              print("Comparisons are read-only; exact link match or query ERID does not establish approval or reporting.")
+          
           def difference(previous,current):
               before={o["id"]:o for o in previous}
               after={o["id"]:o for o in current}
@@ -486,6 +573,11 @@ jobs:
               warning=expiry_warning(remaining)
               if warning:
                   print("::warning::"+warning+"; days remaining: "+str(remaining))
+              if os.environ.get('CACHE_AUDIT_ONLY','').lower()=='true':
+                  if previous is None: stop('No verified encrypted catalog for cache-only audit')
+                  audit_public_refs(previous['offers'])
+                  print('Cache-only site audit: no Pampadu request or token rotation.')
+                  return
               state=parse_state(raw)
               register_token_masks(state)
               save=lambda name,value:gh_set_secret(name,value,writer)
@@ -519,6 +611,9 @@ jobs:
               # Aggregate counts only. No raw offer data, IDs, rates, URLs or conditions.
               print("Changes (counts only; missing is not equivalent to closed):",json.dumps(diffs["counts"],sort_keys=True))
               print("Pilot only: site, existing official widgets, ERID and reporting are untouched.")
+              # Audit own public links only once a day during regular scheduled refreshes.
+              if os.environ.get('GITHUB_EVENT_NAME')=='schedule' and datetime.now(timezone.utc).hour<6:
+                  audit_public_refs(offers)
           
           def selftest():
               test_count=0
@@ -569,6 +664,15 @@ jobs:
               check(rejects(lambda:guard_queued({"updated_at":"2026-01-02T00:00:00Z"},"2026-01-01T00:00:00Z")))
               check(rejects(lambda:validate([])) and rejects(lambda:validate([row,row])))
               check(rejects(lambda:validate([dict(row,isActive=False)])))
+              example_url="https://trk.ppdu.ru/test?oid=21&erid=fixture-erid"
+              pref=list(public_refs('href="'+example_url.replace("&","&amp;")+'" https://wrong.invalid/?oid=21'))
+              check(len(pref)==1 and pref[0][0]==21 and pref[0][2] is True)
+              audit=summarize_offer_refs([dict(row,isActive="active",urls={"fixture":example_url})],pref)
+              check(audit["idsInCatalog"]==1 and audit["publicLinksExactlyInCatalogUrls"]==1 and audit["publicStatusCounts"]=={"active":1})
+              check(safe_status("arbitrary-fixture-token-not-a-status")=="unrecognized")
+              bad=summarize_offer_refs([dict(row,isActive="paused")],pref+[public_tracker("https://trk.ppdu.ru/test?oid=22")])
+              check(bad["missingPublicIds"]==[22] and bad["explicitInactivePublicIds"]==[21])
+
               changed=dict(row,commission=200,isActive="Changed",urls={"other":{"erid":"other-fixture"}},terms="New")
               count=difference([row],[changed])["counts"]
               check(all(count[k]==1 for k in ("commission","status","links_or_advertiser","terms")))
