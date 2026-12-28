@@ -55,12 +55,19 @@ jobs:
         run: python3 -m pip install --disable-pip-version-check Pillow==11.3.0
       - name: Measure public Telegram subscriber baseline
         continue-on-error: true
-        if: github.event_name == 'push' || (github.event_name == 'schedule' && github.event.schedule == '17 6 * * *')
+        if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run'
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          PRIMARY_CHECK: ${{ github.event_name == 'push' || (github.event_name == 'schedule' && github.event.schedule == '17 6 * * *') }}
         run: |
           python3 - <<'PY'
           import json, os, re, urllib.request, urllib.error
+          from datetime import date, datetime
+          from zoneinfo import ZoneInfo
+          # More timely counts during the 14-day test, without new scheduled jobs.
+          if datetime.now(ZoneInfo('Asia/Yekaterinburg')).date() > date(2027,1,10) and os.environ.get('PRIMARY_CHECK','').lower()!='true':
+              print('Pilot finished; skipping additional count.')
+              raise SystemExit(0)
           token = os.environ.get('BOT_TOKEN', '')
           if not re.fullmatch(r'\d+:[A-Za-z0-9_-]+', token):
               raise SystemExit('Telegram connection missing; subscriber count unavailable.')
