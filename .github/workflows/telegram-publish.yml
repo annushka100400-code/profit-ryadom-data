@@ -78,6 +78,53 @@ jobs:
           except Exception:
               raise SystemExit('Telegram count unavailable; no private response printed.') from None
           PY
+      - name: Create two named public invitation links for the 48-hour outreach pilot
+        continue-on-error: true
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Set up named Telegram invite links for outreach pilot'
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          if os.environ.get('GITHUB_RUN_ATTEMPT') != '1':
+              raise SystemExit('One-time provisioning only; never retry an uncertain create.')
+          token=os.environ.get('BOT_TOKEN','')
+          if not re.fullmatch(r'\d+:[A-Za-z0-9_-]+',token):
+              raise SystemExit('Missing Telegram connection.')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs): return None
+          def send(method,payload):
+              req=urllib.request.Request('https://api.telegram.org/bot'+token+'/'+method,
+                 data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'},method='POST')
+              try:
+                  with urllib.request.build_opener(NoRedirect()).open(req,timeout=18) as res:
+                      d=json.loads(res.read(100000))
+                  if not d.get('ok'): raise ValueError()
+                  return d['result']
+              except urllib.error.HTTPError as ex:
+                  raise SystemExit('Telegram '+method+' HTTP '+str(ex.code)+'; no retry.') from None
+              except Exception:
+                  raise SystemExit('Telegram '+method+' failed; no retry or raw response.') from None
+          channel='@rabota_zdesss'
+          me=send('getMe',{})
+          admin=send('getChatMember',{'chat_id':channel,'user_id':me['id']})
+          if admin.get('status')!='administrator' or admin.get('can_invite_users') is not True:
+              print('Bot has no invite-link permission; unchanged. No extra access requested.')
+              raise SystemExit(0)
+          deadline=datetime(2027,1,11,0,0,tzinfo=ZoneInfo('Asia/Yekaterinburg'))
+          if datetime.now(ZoneInfo('Asia/Yekaterinburg'))>=deadline:
+              raise SystemExit('Pilot ended.')
+          for name in ('github-readme-pilot','vk-board-pilot'):
+              result=send('createChatInviteLink',{'chat_id':channel,'name':name,'expire_date':int(deadline.timestamp()),'creates_join_request':False})
+              link=result.get('invite_link','')
+              if result.get('name')!=name or result.get('is_primary') is not False or not re.fullmatch(r'https://t\.me/\+[A-Za-z0-9_-]+',link):
+                  raise SystemExit('Unexpected creation result; do not retry.')
+              # These are intentionally public share links for our public channel.
+              # No personal or bot login data is emitted. Owner can inspect aggregate join counts by link name.
+              print('Public source invitation:',name,link)
+          PY
       - name: Monitor approved external directory listing during 14-day pilot
         continue-on-error: true
         if: github.event_name == 'push' || (github.event_name == 'schedule' && github.event.schedule == '17 6 * * *')
