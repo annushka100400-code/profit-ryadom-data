@@ -376,16 +376,19 @@ jobs:
                       "idsInCatalog":len(found),"publicStatusCounts":dict(public_status),
                       "missingPublicIds":missing,"explicitInactivePublicIds":inactive,
                       "publicLinksWithEridQuery":sum(r[2] for r in all_refs),
-                      "publicLinksExactlyInCatalogUrls":sum((r[0],r[1]) in exact for r in all_refs)}
+                      "publicLinksExactlyInCatalogUrls":sum((r[0],r[1]) in exact for r in all_refs),
+                      "unmatchedPresentPublicIds":sorted({r[0] for r in all_refs if r[0] in found and (r[0],r[1]) not in exact})}
           
           def audit_public_refs(offers,get=raw_get):
-              refs=set(); ok=0
+              refs=set(); ok=0; by_page={}
               for path in SITE_PAGES:
                   try:
                       code,headers,body=get("https://profit-ryadom.com"+path,
                           {"Accept":"text/html","User-Agent":"ProfitRyadomOfferAudit/1.0"},4_000_000)
                       if code!=200 or "text/html" not in headers.get("Content-Type","").lower(): continue
-                      refs.update(public_refs(body.decode("utf-8")))
+                      page_refs=set(public_refs(body.decode("utf-8")))
+                      refs.update(page_refs)
+                      by_page[path]={r[0] for r in page_refs}
                       ok+=1
                   except Exception:
                       # An unavailable page must not be interpreted as removal.
@@ -393,6 +396,8 @@ jobs:
               result=summarize_offer_refs(offers,refs)
               result["sitePagesChecked"]=ok
               result["sitePagesExpected"]=len(SITE_PAGES)
+              review=set(result["missingPublicIds"]+result["explicitInactivePublicIds"]+result["unmatchedPresentPublicIds"])
+              result["publicReviewPaths"]={p:sorted(ids&review) for p,ids in by_page.items() if ids&review}
               print("Public-site catalog comparison (no affiliate requests; no private links or rates):",json.dumps(result,sort_keys=True))
               if ok!=len(SITE_PAGES):
                   print("::warning::Public site audit incomplete; do not infer missing site links.")
