@@ -36,6 +36,7 @@ jobs:
           PAMPADU_SYNC_ENV_WRITER: ${{ secrets.PAMPADU_SYNC_ENV_WRITER }}
           PAMPADU_SYNC_CACHE_KEY: ${{ secrets.PAMPADU_SYNC_CACHE_KEY }}
           PAMPADU_SYNC_WRITER_EXPIRES_UTC: ${{ vars.PAMPADU_SYNC_WRITER_EXPIRES_UTC }}
+          FORCE_REFRESH_TEST: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Test single authorized Pampadu token rotation' }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -266,13 +267,15 @@ jobs:
               for value in (state["accessToken"],state["refreshToken"]):
                   print("::add-mask::"+value.replace("%","%25"),flush=True)
           
-          def sync_catalog(state, save, get_offers=offers_request, do_refresh=refresh_request, mask=lambda _:None, audit=lambda _:None):
+          def sync_catalog(state, save, get_offers=offers_request, do_refresh=refresh_request, mask=lambda _:None, audit=lambda _:None, force_refresh=False):
               if state["pending_refresh"]:
                   stop("Previous refresh outcome uncertain; owner must reconnect; no refresh retried")
               offers = get_offers(state["accessToken"])
-              if offers is not None:
+              if offers is not None and not force_refresh:
                   audit('Pampadu access already valid; refresh not needed.')
                   return offers
+              if offers is not None:
+                  audit('One-time authorized refresh test with valid prior catalog.')
               # Persist marker BEFORE calling a potentially rotating endpoint. If the
               # response is lost, the next run sees pending_refresh and cannot repeat it.
               pending = dict(state,pending_refresh=True)
@@ -282,6 +285,7 @@ jobs:
               # Persist BOTH tokens atomically, BEFORE any other request. No refresh retry.
               persist_state(new_state,save)
               audit('Pampadu token pair saved atomically to the isolated environment.')
+              audit('Pampadu refresh token rotated: '+('yes' if new_state['refreshToken']!=state['refreshToken'] else 'no'))
               offers = get_offers(new_state["accessToken"])
               if offers is None:
                   stop("Fresh access token returned 401; no second refresh")
@@ -497,7 +501,10 @@ jobs:
                   save(CACHEKEY,key_string)
               else:
                   guard_queued(meta,created)
-              offers=validate(sync_catalog(state,save,mask=register_token_masks,audit=print))
+              force_refresh=os.environ.get('FORCE_REFRESH_TEST','').lower()=='true'
+              if force_refresh and (previous is None or os.environ.get('GITHUB_EVENT_NAME')!='push'):
+                  stop('One-time refresh test requires a verified previous encrypted catalog and authorized fresh push')
+              offers=validate(sync_catalog(state,save,mask=register_token_masks,audit=print,force_refresh=force_refresh))
               # No authentication strings may enter cache (even ciphertext).
               serialized=json_bytes(offers)
               for secret in (state["accessToken"],state["refreshToken"],writer,key_string):
@@ -576,6 +583,11 @@ jobs:
               check(crypto.decrypt(key,enc)==snap and b"fixture-erid" not in enc)
               check(rejects(lambda:crypto.decrypt(secrets.token_bytes(32),enc)))
               check(rejects(lambda:crypto.decrypt(key,enc[:-1]+bytes([enc[-1]^1]))))
+              forced_state={"accessToken":"fake-access-old","refreshToken":"fake-refresh-old","pending_refresh":False}
+              forced_saves=[]; messages=[]
+              check(sync_catalog(forced_state,lambda n,v:forced_saves.append(json.loads(v)),lambda _:[row],lambda _:rotated,audit=messages.append,force_refresh=True)==[row])
+              check(len(forced_saves)==2 and forced_saves[0]['pending_refresh'] is True and forced_saves[1]==rotated)
+              check(messages==['One-time authorized refresh test with valid prior catalog.','Pampadu token pair saved atomically to the isolated environment.','Pampadu refresh token rotated: yes'])
               check(offers_request("fake-access",lambda u,h:(401,{},b""),lambda _:None) is None)
               check(rejects(lambda:offers_request("fake-access",lambda u,h:(200,{},b"null"),lambda _:None)))
               # Verify safe idempotent retry of read-only offers; no retry on rate-limit cooldown.
