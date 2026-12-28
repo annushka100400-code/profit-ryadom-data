@@ -1,12 +1,15 @@
-name: Pampadu — тест доступа к каталогу
+name: Pampadu — закрытый пилот каталога
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths: ['.github/workflows/pampadu-catalog-test.yml']
+  schedule:
+    - cron: '43 */6 * * *'
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: pampadu-catalog-test
@@ -14,79 +17,514 @@ concurrency:
 
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 9
     steps:
-      - name: Проверить каталог без публикации данных
+      - name: Confirm system cryptography
+        shell: bash
+        run: |
+          python3 -c 'import ctypes.util,sys;sys.exit(not ctypes.util.find_library("sodium"))' || {
+            sudo apt-get update -q
+            sudo apt-get install -y --no-install-recommends libsodium23
+          }
+      - name: Test and synchronize without publication
+        id: sync
         env:
-          PAMPADU_ACCESS_TOKEN: ${{ secrets.PAMPADU_ACCESS_TOKEN }}
+          PAMPADU_TOKEN_STATE: ${{ secrets.PAMPADU_TOKEN_STATE }}
+          PAMPADU_SECRETS_WRITER: ${{ secrets.PAMPADU_SECRETS_WRITER }}
+          PAMPADU_CATALOG_CACHE_KEY: ${{ secrets.PAMPADU_CATALOG_CACHE_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           python3 - <<'PY'
-          import json
-          import base64
+          import base64, ctypes, ctypes.util, hashlib, io, json, os, re, secrets, subprocess, sys, time
+          import urllib.error, urllib.parse, urllib.request, zipfile, zlib
           from datetime import datetime, timezone
-          import os
-          import sys
-          import urllib.request
-          import urllib.error
-
-          def fail(message):
-              print("::error::" + message)
-              sys.exit(1)
-
-          token = os.environ.get("PAMPADU_ACCESS_TOKEN", "").strip()
-          if not token:
-              print("PAMPADU_ACCESS_TOKEN not configured; no authenticated request or catalog changes.")
-              sys.exit(0)
-          # JWT expiry is diagnostic only; the server decides whether access is authorized.
-          try:
-              parts=token.split('.')
-              if len(parts)==3:
-                  payload=json.loads(base64.urlsafe_b64decode(parts[1]+'='*(-len(parts[1])%4)))
-                  exp=payload.get('exp')
-                  if type(exp) in (int,float):
-                      remaining=round((exp-datetime.now(timezone.utc).timestamp())/60)
-                      print('Access token expiry claim: minutes remaining (approx):',remaining)
-                      if remaining<=0: fail('Access token expired; no automatic login or refresh attempted.')
-              else: print('Access token lifetime is not available from token format.')
-          except (ValueError,TypeError,UnicodeError):
-              print('Cannot read an expiry claim; the API response will determine validity.')
-          # Never forward the bearer token to another endpoint via a redirect.
+          from pathlib import Path
+          
+          REPO = "annushka100400-code/profit-ryadom-data"
+          GH = "https://api.github.com/repos/" + REPO
+          PAMP = "https://finoffers.pampadu.ru/api/clientData"
+          STATE = "PAMPADU_TOKEN_STATE"
+          WRITER = "PAMPADU_SECRETS_WRITER"
+          CACHEKEY = "PAMPADU_CATALOG_CACHE_KEY"
+          ARTIFACT = "pampadu-catalog-encrypted"
+          FILENAME = "catalog.bin"
+          LIMIT = 20_000_000
+          CIPHER_LIMIT = 4_000_000
+          MAGIC = b"PRPAMP1"
+          
+          class SafeError(Exception):
+              pass
+          
+          def stop(message):
+              raise SafeError(message)
+          
           class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self, req, fp, code, msg, headers, newurl):
+              def redirect_request(self, *args, **kwargs):
                   return None
-
-          request = urllib.request.Request(
-              "https://finoffers.pampadu.ru/api/clientData/Offers",
-              headers={"Authorization": "Bearer " + token,
-                       "Accept": "application/json"},
-              method="GET",
-          )
+          
+          OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+          
+          def raw_get(url, headers, limit=LIMIT):
+              try:
+                  req = urllib.request.Request(url, headers=headers, method="GET")
+                  with OPENER.open(req, timeout=30) as resp:
+                      body = resp.read(limit + 1)
+                      if len(body) > limit:
+                          stop("Response exceeds protected size limit")
+                      return resp.status, resp.headers, body
+              except urllib.error.HTTPError as ex:
+                  # Never log requested URL, headers or provider response; refresh is in query.
+                  return ex.code, ex.headers, b""
+              except SafeError:
+                  raise
+              except Exception:
+                  stop("Network or TLS request failed")
+          
+          def decode(data):
+              try:
+                  return json.loads(data)
+              except Exception:
+                  stop("Invalid JSON response")
+          
+          def gh_headers(token):
+              return {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28"}
+          
+          def gh_json(path, token, allow_missing=False):
+              code, _, body = raw_get(GH + path, gh_headers(token))
+              if allow_missing and code == 404:
+                  return None
+              if code != 200:
+                  stop("GitHub metadata API HTTP " + str(code))
+              return decode(body)
+          
+          def gh_set_secret(name, value, writer):
+              if name not in (STATE, CACHEKEY):
+                  stop("Secret name outside fixed allowlist")
+              # gh encrypts with repository public key. Send value on stdin, not command line.
+              # No extra repository/account rights needed beyond Secrets:write + Metadata:read.
+              env = {k:v for k,v in os.environ.items()
+                     if not k.startswith("PAMPADU_") and k not in
+                     ("GITHUB_TOKEN","GH_TOKEN","GH_DEBUG","GH_ENTERPRISE_TOKEN","GITHUB_ENTERPRISE_TOKEN")}
+              env["GH_TOKEN"] = writer
+              env["GH_HOST"] = "github.com"
+              env["GH_PROMPT_DISABLED"] = "1"
+              for delay in (0, 3, 10):
+                  if delay:
+                      time.sleep(delay)
+                  try:
+                      p = subprocess.run(["gh","secret","set",name,"--repo",REPO],
+                          input=value.encode("utf-8"), stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, timeout=30, env=env)
+                      if p.returncode == 0:
+                          return
+                  except (OSError,subprocess.TimeoutExpired):
+                      pass
+              stop("Unable to persist protected GitHub Secret; no token reuse until state is checked")
+          
+          def token_value(value):
+              if (not isinstance(value,str) or not 8 <= len(value) <= 12000
+                      or not re.fullmatch(r"[!-~]+",value)):
+                  stop("Token state is missing or malformed")
+              return value
+          
+          def parse_state(raw):
+              obj = decode(raw)
+              if not isinstance(obj,dict):
+                  stop("Token envelope must be JSON object")
+              pending = obj.get("pending_refresh",False)
+              if type(pending) is not bool:
+                  stop("Invalid pending flag")
+              return {"accessToken":token_value(obj.get("accessToken")),
+                      "refreshToken":token_value(obj.get("refreshToken")),
+                      "pending_refresh":pending}
+          
+          def json_bytes(obj):
+              return json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")
+          
+          def persist_state(state, save):
+              save(STATE,json_bytes(state).decode("utf-8"))
+          
+          def epoch(s):
+              try:
+                  return datetime.fromisoformat(s.replace("Z","+00:00")).timestamp()
+              except Exception:
+                  stop("GitHub run/secret timestamp unavailable")
+          
+          def guard_queued(meta, created):
+              # Repository secrets are snapped at queue time, not job start. Re-runs are forbidden.
+              # Refuse even identical second; next scheduled fresh run can continue.
+              if not isinstance(meta,dict) or epoch(meta.get("updated_at")) >= epoch(created):
+                  stop("Secret changed after this run was queued; wait for a fresh run, not re-run")
+          
+          def offers_request(access, get=raw_get, sleep=time.sleep):
+              # Catalog GET is idempotent and can retry transient failures with bounded backoff.
+              for i,delay in enumerate((0,5,20)):
+                  if delay:
+                      sleep(delay)
+                  try:
+                      status,headers,body=get(PAMP+"/Offers",{"Accept":"application/json","Authorization":"Bearer "+access})
+                  except SafeError:
+                      if i==2:
+                          raise
+                      continue
+                  if status==200:
+                      decoded=decode(body)
+                      if decoded is None:
+                          stop("Invalid successful catalog response; no authentication refresh")
+                      return decoded
+                  if status==401:
+                      return None
+                  if status==429:
+                      retry_after=headers.get("Retry-After","")
+                      # Server's cooldown wins. Do not retry too early.
+                      try:
+                          retry_seconds=int(retry_after)
+                      except ValueError:
+                          stop("Pampadu rate-limited the request; defer to next scheduled run")
+                      if retry_seconds>20 or i==2:
+                          stop("Pampadu rate-limited the request; defer to next scheduled run")
+                      sleep(max(1,retry_seconds))
+                      continue
+                  if status in (408,500,502,503,504) and i<2:
+                      continue
+                  stop("Pampadu catalog HTTP "+str(status))
+              stop("Pampadu catalog temporarily unavailable")
+          
+          def refresh_request(refresh, get=raw_get):
+              # Current Swagger + support require GET query, not legacy PDF POST.
+              # No redirect, proxy, response body or URL is ever logged.
+              url = PAMP+"/Auth/RefreshToken?" + urllib.parse.urlencode({"refreshToken":refresh})
+              code,_,body = get(url,{"Accept":"application/json"})
+              if code != 200:
+                  stop("Pampadu refresh HTTP "+str(code)+"; recovery required before another refresh")
+              obj = decode(body)
+              if not isinstance(obj,dict):
+                  stop("Unexpected refresh response; recovery required")
+              access = token_value(obj.get("accessToken"))
+              new_refresh = obj.get("refreshToken")
+              if new_refresh is None or new_refresh == "":
+                  new_refresh = refresh
+              else:
+                  new_refresh = token_value(new_refresh)
+              return {"accessToken":access,"refreshToken":new_refresh,"pending_refresh":False}
+          
+          def sync_catalog(state, save, get_offers=offers_request, do_refresh=refresh_request):
+              if state["pending_refresh"]:
+                  stop("Previous refresh outcome uncertain; owner must reconnect; no refresh retried")
+              offers = get_offers(state["accessToken"])
+              if offers is not None:
+                  return offers
+              # Persist marker BEFORE calling a potentially rotating endpoint. If the
+              # response is lost, the next run sees pending_refresh and cannot repeat it.
+              pending = dict(state,pending_refresh=True)
+              persist_state(pending,save)
+              new_state = do_refresh(state["refreshToken"])
+              # Persist BOTH tokens atomically, BEFORE any other request. No refresh retry.
+              persist_state(new_state,save)
+              offers = get_offers(new_state["accessToken"])
+              if offers is None:
+                  stop("Fresh access token returned 401; no second refresh")
+              state.update(new_state)
+              return offers
+          
+          REQUIRED = {"id","title","isActive","category","trafficTypes","urls","commission"}
+          LINK_FIELDS = {"urls","urlLandings","disclaimers","advertiser","partnerName"}
+          STATUS_FIELDS = {"isActive","status"}
+          COMMISSION_FIELDS = {"commission","goals","targetActions"}
+          
+          def validate(offers):
+              if not isinstance(offers,list) or not offers:
+                  stop("Empty or unexpected catalog; last good data preserved")
+              ids=set()
+              for offer in offers:
+                  if (not isinstance(offer,dict) or not REQUIRED.issubset(offer)
+                        or type(offer["id"]) is not int or offer["id"]<=0 or offer["id"] in ids
+                        or not isinstance(offer["title"],str) or not offer["title"].strip()
+                        or (offer["isActive"] is not None and not isinstance(offer["isActive"],str))
+                        or (offer["commission"] is not None and type(offer["commission"]) not in (int,float))
+                        or (offer["urls"] is not None and not isinstance(offer["urls"],dict))):
+                      stop("Catalog does not match documented schema; no automatic status inferred")
+                  ids.add(offer["id"])
+              return sorted(offers,key=lambda x:x["id"])
+          
+          def difference(previous,current):
+              before={o["id"]:o for o in previous}
+              after={o["id"]:o for o in current}
+              missing=sorted(before.keys()-after.keys())
+              # Unexpected major omissions could be partial data/API malfunction. No closure inferred.
+              if before and len(missing)*3>len(before):
+                  stop("Large unexpected catalog reduction; prior catalog preserved for review")
+              modified=[]
+              counts={"added":len(after.keys()-before.keys()),"missing":len(missing),"commission":0,
+                      "status":0,"terms":0,"links_or_advertiser":0}
+              for oid in sorted(before.keys() & after.keys()):
+                  b,a=before[oid],after[oid]
+                  fields=sorted(k for k in b.keys()|a.keys()
+                                if k not in b or k not in a or json_bytes(b[k])!=json_bytes(a[k]))
+                  if not fields:
+                      continue
+                  f=set(fields)
+                  counts["commission"]+=bool(f&COMMISSION_FIELDS)
+                  counts["status"]+=bool(f&STATUS_FIELDS)
+                  counts["links_or_advertiser"]+=bool(f&LINK_FIELDS)
+                  counts["terms"]+=bool(f-(STATUS_FIELDS|COMMISSION_FIELDS|LINK_FIELDS))
+                  modified.append({"offerId":oid,"changedFields":fields})
+              return {"counts":counts,"addedIds":sorted(after.keys()-before.keys()),
+                      "missingIds":missing,"modified":modified}
+          
+          class SecretBox:
+              def __init__(self):
+                  found=ctypes.util.find_library("sodium")
+                  if not found:
+                      stop("Required libsodium unavailable; cannot handle secret material")
+                  self.lib=ctypes.cdll.LoadLibrary(found)
+                  if self.lib.sodium_init()<0:
+                      stop("libsodium initialization failed")
+                  for name in ("crypto_secretbox_easy","crypto_secretbox_open_easy"):
+                      func=getattr(self.lib,name)
+                      func.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_ulonglong,
+                                    ctypes.c_void_p,ctypes.c_void_p]
+                      func.restype=ctypes.c_int
+          
+              def encrypt(self,key,obj):
+                  plain=json_bytes(obj)
+                  if len(plain)>LIMIT:
+                      stop("Catalog payload exceeds size bound")
+                  data=zlib.compress(plain,9)
+                  nonce=secrets.token_bytes(24)
+                  out=ctypes.create_string_buffer(len(data)+16)
+                  rc=self.lib.crypto_secretbox_easy(out,data,len(data),nonce,key)
+                  if rc:
+                      stop("Encryption failed")
+                  ciphertext=MAGIC+nonce+out.raw
+                  if len(ciphertext)>CIPHER_LIMIT:
+                      stop("Encrypted catalog exceeds protected storage limit")
+                  return ciphertext
+          
+              def decrypt(self,key,ciphertext):
+                  if not ciphertext.startswith(MAGIC) or not len(MAGIC)+40<len(ciphertext)<=CIPHER_LIMIT:
+                      stop("Invalid encrypted catalog container")
+                  nonce=ciphertext[len(MAGIC):len(MAGIC)+24]
+                  data=ciphertext[len(MAGIC)+24:]
+                  out=ctypes.create_string_buffer(len(data)-16)
+                  if self.lib.crypto_secretbox_open_easy(out,data,len(data),nonce,key):
+                      stop("Catalog authentication failed; no replacement")
+                  d=zlib.decompressobj()
+                  plaintext=d.decompress(out.raw,LIMIT+1)
+                  if len(plaintext)>LIMIT or not d.eof or d.unused_data or d.unconsumed_tail:
+                      stop("Invalid encrypted catalog compression")
+                  snapshot=decode(plaintext)
+                  if not isinstance(snapshot,dict) or snapshot.get("schemaVersion")!=1:
+                      stop("Unknown encrypted catalog schema")
+                  validate(snapshot.get("offers"))
+                  return snapshot
+          
+          def get_artifact_bytes(artifact, token):
+              aid=artifact.get("id")
+              if type(aid) is not int:
+                  stop("Invalid artifact metadata")
+              code,headers,body=raw_get(GH+"/actions/artifacts/"+str(aid)+"/zip",gh_headers(token),CIPHER_LIMIT+1000000)
+              if code in (301,302,303,307,308):
+                  url=headers.get("Location","")
+                  u=urllib.parse.urlsplit(url)
+                  # GitHub signed blob location only. NEVER forward GitHub token.
+                  if (u.scheme!="https" or not u.hostname or not
+                      (u.hostname.endswith(".blob.core.windows.net") or u.hostname.endswith(".actions.githubusercontent.com"))
+                      or u.username or u.password or u.fragment):
+                      stop("Unexpected artifact redirect")
+                  code,_,body=raw_get(url,{},CIPHER_LIMIT+1000000)
+              if code!=200:
+                  stop("Encrypted artifact download failed, HTTP "+str(code))
+              digest=artifact.get("digest")
+              if digest and digest!="sha256:"+hashlib.sha256(body).hexdigest():
+                  stop("Encrypted artifact checksum mismatch")
+              with zipfile.ZipFile(io.BytesIO(body)) as z:
+                  if z.namelist()!=[FILENAME] or z.getinfo(FILENAME).file_size>CIPHER_LIMIT:
+                      stop("Unexpected artifact archive; no files unpacked")
+                  return z.read(FILENAME)
+          
+          def previous_cache(token,run,crypto,key):
+              result=gh_json("/actions/artifacts?name="+ARTIFACT+"&per_page=100",token)
+              artifacts=result.get("artifacts")
+              if not isinstance(artifacts,list):
+                  stop("Artifact metadata invalid")
+              candidates=[a for a in artifacts if a.get("name")==ARTIFACT and not a.get("expired")
+                          and (a.get("workflow_run") or {}).get("id")!=run["id"]]
+              for art in sorted(candidates,key=lambda x:x.get("created_at",""),reverse=True):
+                  rid=(art.get("workflow_run") or {}).get("id")
+                  if type(rid) is not int:
+                      continue
+                  prior=gh_json("/actions/runs/"+str(rid),token)
+                  if (prior.get("workflow_id")!=run.get("workflow_id") or prior.get("head_branch")!="main"
+                          or (prior.get("head_repository") or {}).get("full_name")!=REPO):
+                      continue
+                  # Latest matching good encrypted artifact only. Integrity or decryption error
+                  # is NOT treated as empty baseline, which would hide an actual data loss.
+                  encrypted=get_artifact_bytes(art,token)
+                  return crypto.decrypt(key,encrypted),encrypted
+              return None,None
+          
+          def atomic_write(path,data):
+              temp=path.with_suffix(".temporary")
+              temp.write_bytes(data)
+              temp.replace(path)
+              with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
+                  out.write("has_cache=true\n")
+          
+          def run_live():
+              raw=os.environ.get(STATE,"")
+              writer=os.environ.get(WRITER,"")
+              key_string=os.environ.get(CACHEKEY,"")
+              if (not raw or not writer) and not key_string:
+                  print("Pampadu pilot not activated: protected token pair and scoped writer required. No authenticated call.")
+                  return
+              if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_REF")!="refs/heads/main":
+                  stop("Repository/branch outside allowlist")
+              if os.environ.get("GITHUB_RUN_ATTEMPT")!="1":
+                  stop("Re-runs prohibited because repository secret snapshot may be stale")
+              run_id=os.environ.get("GITHUB_RUN_ID","")
+              if not run_id.isdecimal():
+                  stop("Invalid GitHub run metadata")
+              gh_token=os.environ["GITHUB_TOKEN"]
+              run=gh_json("/actions/runs/"+run_id,gh_token)
+              created=run["created_at"]
+              crypto=SecretBox()
+              previous=None
+              output=Path(os.environ["RUNNER_TEMP"])/FILENAME
+              if key_string:
+                  try:
+                      key=base64.b64decode(key_string,validate=True)
+                  except Exception:
+                      stop("Cache key malformed")
+                  if len(key)!=32:
+                      stop("Cache key length invalid")
+                  previous,encrypted=previous_cache(gh_token,run,crypto,key)
+                  if encrypted:
+                      # Stage verified last-good ciphertext before auth/network calls.
+                      # Upload even if token state or writer expires.
+                      atomic_write(output,encrypted)
+              if not raw or not writer:
+                  stop("Protected token pair or writer no longer available; encrypted cache preserved")
+              guard_queued(gh_json("/actions/secrets/"+STATE,writer),created)
+              state=parse_state(raw)
+              save=lambda name,value:gh_set_secret(name,value,writer)
+              meta=gh_json("/actions/secrets/"+CACHEKEY,writer,allow_missing=True)
+              if not key_string:
+                  if meta is not None:
+                      stop("Cache secret exists but was not in queued snapshot; wait for fresh run")
+                  # No preexisting encrypted cache may ever be made inaccessible by replacing its key.
+                  if gh_json("/actions/artifacts?name="+ARTIFACT+"&per_page=1",gh_token).get("total_count",0):
+                      stop("Cache key missing while encrypted cache exists; no replacement")
+                  key=secrets.token_bytes(32)
+                  key_string=base64.b64encode(key).decode("ascii")
+                  save(CACHEKEY,key_string)
+              else:
+                  guard_queued(meta,created)
+              offers=validate(sync_catalog(state,save))
+              # No authentication strings may enter cache (even ciphertext).
+              serialized=json_bytes(offers)
+              for secret in (state["accessToken"],state["refreshToken"],writer,key_string):
+                  if secret.encode("ascii") in serialized:
+                      stop("Credential-like content unexpectedly appeared in offer response")
+              diffs=difference(previous["offers"] if previous else [],offers)
+              snapshot={"schemaVersion":1,"retrievedAt":datetime.now(timezone.utc).isoformat(),
+                        "offers":offers,"changes":diffs}
+              encrypted=crypto.encrypt(key,snapshot)
+              if crypto.decrypt(key,encrypted)!=snapshot:
+                  stop("Encrypted catalog readback mismatch")
+              atomic_write(output,encrypted)
+              print("Authenticated catalog schema and encrypted last-good write verified.")
+              # Aggregate counts only. No raw offer data, IDs, rates, URLs or conditions.
+              print("Changes (counts only; missing is not equivalent to closed):",json.dumps(diffs["counts"],sort_keys=True))
+              print("Pilot only: site, existing official widgets, ERID and reporting are untouched.")
+          
+          def selftest():
+              test_count=0
+              def check(value):
+                  nonlocal test_count
+                  if not value:
+                      raise AssertionError("Synthetic test failed")
+                  test_count+=1
+              def rejects(fn):
+                  try:
+                      fn()
+                  except SafeError:
+                      return True
+                  return False
+          
+              st={"accessToken":"fake-access-old","refreshToken":"fake-refresh-old","pending_refresh":False}
+              rotated={"accessToken":"fake-access-new","refreshToken":"fake-refresh-new","pending_refresh":False}
+              row={"id":21,"title":"Fixture","isActive":"Unknown","category":"test",
+                   "trafficTypes":[],"urls":{"fixture":{"erid":"fixture-erid","url":"https://example.invalid"}},"commission":100}
+              saved=[]
+              save=lambda name,value:saved.append((name,json.loads(value)))
+              demo=sync_catalog(st,save,lambda _: [row],lambda _:stop("Should not refresh on success"))
+              check(demo==[row] and saved==[])
+              def getter(token):
+                  return None if token==st["accessToken"] else [row]
+              check(sync_catalog(st,save,getter,lambda _:rotated)==[row])
+              check(saved==[(STATE,{"accessToken":"fake-access-old","refreshToken":"fake-refresh-old","pending_refresh":True}),(STATE,rotated)])
+              st={"accessToken":"fake-access-old","refreshToken":"fake-refresh-old","pending_refresh":False}
+              saved.clear()
+              check(rejects(lambda:sync_catalog(st,save,lambda _:None,lambda _:stop("Uncertain response"))))
+              check(saved==[(STATE,dict(st,pending_refresh=True))])
+              check(rejects(lambda:sync_catalog(dict(st,pending_refresh=True),save,lambda _:None,lambda _:rotated)))
+              called=[]
+              check(rejects(lambda:sync_catalog(st,lambda *a:stop("Write denied"),lambda _:None,
+                                               lambda _:called.append(1))))
+              check(called==[])
+              saved.clear()
+              def fail_final(name,value):
+                  if saved:
+                      stop("Persistence denied after rotating")
+                  saved.append(json.loads(value))
+              check(rejects(lambda:sync_catalog(st,fail_final,lambda _:None,lambda _:rotated)))
+              check(saved==[dict(st,pending_refresh=True)])
+              check(refresh_request(st["refreshToken"],lambda u,h:(200,{},json_bytes({"accessToken":"new-fixture-access"})))["refreshToken"]==st["refreshToken"])
+              check(rejects(lambda:refresh_request(st["refreshToken"],lambda u,h:(500,{},b""))))
+              check(rejects(lambda:guard_queued({"updated_at":"2026-01-02T00:00:00Z"},"2026-01-01T00:00:00Z")))
+              check(rejects(lambda:validate([])) and rejects(lambda:validate([row,row])))
+              check(rejects(lambda:validate([dict(row,isActive=False)])))
+              changed=dict(row,commission=200,isActive="Changed",urls={"other":{"erid":"other-fixture"}},terms="New")
+              count=difference([row],[changed])["counts"]
+              check(all(count[k]==1 for k in ("commission","status","links_or_advertiser","terms")))
+              check(rejects(lambda:difference([row,dict(row,id=22),dict(row,id=23)],[row])))
+              crypto=SecretBox()
+              key=secrets.token_bytes(32)
+              snap={"schemaVersion":1,"retrievedAt":"synthetic","offers":[row],"changes":{}}
+              enc=crypto.encrypt(key,snap)
+              check(crypto.decrypt(key,enc)==snap and b"fixture-erid" not in enc)
+              check(rejects(lambda:crypto.decrypt(secrets.token_bytes(32),enc)))
+              check(rejects(lambda:crypto.decrypt(key,enc[:-1]+bytes([enc[-1]^1]))))
+              check(offers_request("fake-access",lambda u,h:(401,{},b""),lambda _:None) is None)
+              check(rejects(lambda:offers_request("fake-access",lambda u,h:(200,{},b"null"),lambda _:None)))
+              # Verify safe idempotent retry of read-only offers; no retry on rate-limit cooldown.
+              sequence=iter([(503,{},b""),(200,{},json_bytes([row]))])
+              check(offers_request("fake-access",lambda u,h:next(sequence),lambda _:None)==[row])
+              check(rejects(lambda:offers_request("fake-access",lambda u,h:(429,{"Retry-After":"120"},b""),lambda _:None)))
+              print("Synthetic security and catalog tests passed:",test_count)
+          
           try:
-              with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as resp:
-                  raw = resp.read(20_000_001)
-              if len(raw) > 20_000_000:
-                  fail("Response exceeded size limit")
-              offers = json.loads(raw)
-          except urllib.error.HTTPError as error:
-              fail("Pampadu returned HTTP " + str(error.code))
-          except Exception:
-              fail("Catalog API request or JSON decoding failed")
-          if not isinstance(offers, list) or not offers:
-              fail("Empty or unexpected catalog; no offers can be marked closed")
-          required = {"id", "title", "isActive", "category", "trafficTypes", "urls", "commission"}
-          if any(not isinstance(offer, dict) or not required.issubset(offer) for offer in offers):
-              fail("Catalog fields differ from the documented API schema")
-          # Swagger declares isActive as a nullable string, not a boolean. Do not infer activity from truthiness.
-          if len({offer['id'] for offer in offers if type(offer['id']) is int})!=len(offers):
-              fail('Invalid or duplicate numeric offer IDs; no catalog changes')
-          if any(offer['isActive'] is not None and not isinstance(offer['isActive'],str) for offer in offers):
-              fail('Offer activity field type differs from official Swagger; no catalog changes')
-          # No raw response, URLs, token, accounting data, or offer-specific data in
-          # public logs, repository files, artifacts, or workflow summary.
-          print("Authenticated catalog request and schema validation succeeded.")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("## Pampadu catalog connection\n\n"
-                            "Authenticated catalog response received; documented fields verified.\n\n"
-                            "No offer data published. No website or social media changes.\n")
+              selftest()
+              run_live()
+          except SafeError as ex:
+              print("::error::"+str(ex))
+              sys.exit(1)
+          except Exception as ex:
+              # Never print a traceback, HTTP URL, data, exception representation or secrets.
+              print("::error::Unexpected protected synchronization failure ("+type(ex).__name__+")")
+              sys.exit(1)
           PY
+      - name: Preserve authenticated encrypted cache
+        if: always() && steps.sync.outputs.has_cache == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pampadu-catalog-encrypted
+          path: ${{ runner.temp }}/catalog.bin
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
