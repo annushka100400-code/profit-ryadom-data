@@ -266,11 +266,12 @@ jobs:
               for value in (state["accessToken"],state["refreshToken"]):
                   print("::add-mask::"+value.replace("%","%25"),flush=True)
           
-          def sync_catalog(state, save, get_offers=offers_request, do_refresh=refresh_request, mask=lambda _:None):
+          def sync_catalog(state, save, get_offers=offers_request, do_refresh=refresh_request, mask=lambda _:None, audit=lambda _:None):
               if state["pending_refresh"]:
                   stop("Previous refresh outcome uncertain; owner must reconnect; no refresh retried")
               offers = get_offers(state["accessToken"])
               if offers is not None:
+                  audit('Pampadu access already valid; refresh not needed.')
                   return offers
               # Persist marker BEFORE calling a potentially rotating endpoint. If the
               # response is lost, the next run sees pending_refresh and cannot repeat it.
@@ -280,6 +281,7 @@ jobs:
               mask(new_state)
               # Persist BOTH tokens atomically, BEFORE any other request. No refresh retry.
               persist_state(new_state,save)
+              audit('Pampadu token pair saved atomically to the isolated environment.')
               offers = get_offers(new_state["accessToken"])
               if offers is None:
                   stop("Fresh access token returned 401; no second refresh")
@@ -495,7 +497,7 @@ jobs:
                   save(CACHEKEY,key_string)
               else:
                   guard_queued(meta,created)
-              offers=validate(sync_catalog(state,save,mask=register_token_masks))
+              offers=validate(sync_catalog(state,save,mask=register_token_masks,audit=print))
               # No authentication strings may enter cache (even ciphertext).
               serialized=json_bytes(offers)
               for secret in (state["accessToken"],state["refreshToken"],writer,key_string):
@@ -509,6 +511,7 @@ jobs:
                   stop("Encrypted catalog readback mismatch")
               atomic_write(output,encrypted)
               print("Authenticated catalog schema and encrypted last-good write verified.")
+              print("Pampadu catalog records verified:",len(offers))
               # Aggregate counts only. No raw offer data, IDs, rates, URLs or conditions.
               print("Changes (counts only; missing is not equivalent to closed):",json.dumps(diffs["counts"],sort_keys=True))
               print("Pilot only: site, existing official widgets, ERID and reporting are untouched.")
