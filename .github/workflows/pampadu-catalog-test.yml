@@ -248,7 +248,16 @@ jobs:
                   new_refresh = token_value(new_refresh)
               return {"accessToken":access,"refreshToken":new_refresh,"pending_refresh":False}
           
-          def sync_catalog(state, save, get_offers=offers_request, do_refresh=refresh_request):
+          def register_token_masks(state):
+              # GitHub runner consumes this official workflow command; values are not printed as log text.
+              # Mask individual values as structured JSON secret masking alone is insufficient.
+              # This function is called only on an actual live workflow, never by synthetic tests.
+              if os.environ.get("GITHUB_ACTIONS")!="true":
+                  stop("Token masking must execute only inside GitHub Actions")
+              for value in (state["accessToken"],state["refreshToken"]):
+                  print("::add-mask::"+value.replace("%","%25"),flush=True)
+          
+          def sync_catalog(state, save, get_offers=offers_request, do_refresh=refresh_request, mask=lambda _:None):
               if state["pending_refresh"]:
                   stop("Previous refresh outcome uncertain; owner must reconnect; no refresh retried")
               offers = get_offers(state["accessToken"])
@@ -259,6 +268,7 @@ jobs:
               pending = dict(state,pending_refresh=True)
               persist_state(pending,save)
               new_state = do_refresh(state["refreshToken"])
+              mask(new_state)
               # Persist BOTH tokens atomically, BEFORE any other request. No refresh retry.
               persist_state(new_state,save)
               offers = get_offers(new_state["accessToken"])
@@ -460,6 +470,7 @@ jobs:
                   print("::warning::Pampadu environment writer expires in 14 days or less; days remaining: "+str(remaining))
               validate_environment(writer,expiry,created,gh_token)
               state=parse_state(raw)
+              register_token_masks(state)
               save=lambda name,value:gh_set_secret(name,value,writer)
               meta=gh_json(ENV_API+"/secrets/"+CACHEKEY,writer,allow_missing=True)
               if not key_string:
@@ -473,7 +484,7 @@ jobs:
                   save(CACHEKEY,key_string)
               else:
                   guard_queued(meta,created)
-              offers=validate(sync_catalog(state,save))
+              offers=validate(sync_catalog(state,save,mask=register_token_masks))
               # No authentication strings may enter cache (even ciphertext).
               serialized=json_bytes(offers)
               for secret in (state["accessToken"],state["refreshToken"],writer,key_string):
@@ -515,7 +526,9 @@ jobs:
               check(demo==[row] and saved==[])
               def getter(token):
                   return None if token==st["accessToken"] else [row]
-              check(sync_catalog(st,save,getter,lambda _:rotated)==[row])
+              masked=[]
+              check(sync_catalog(st,save,getter,lambda _:rotated,mask=masked.append)==[row])
+              check(masked==[rotated])
               check(saved==[(STATE,{"accessToken":"fake-access-old","refreshToken":"fake-refresh-old","pending_refresh":True}),(STATE,rotated)])
               st={"accessToken":"fake-access-old","refreshToken":"fake-refresh-old","pending_refresh":False}
               saved.clear()
