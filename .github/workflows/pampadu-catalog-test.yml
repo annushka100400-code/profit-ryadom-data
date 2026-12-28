@@ -18,6 +18,7 @@ concurrency:
 jobs:
   verify:
     if: github.ref == 'refs/heads/main'
+    environment: pampadu-sync
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
@@ -31,29 +32,33 @@ jobs:
       - name: Test and synchronize without publication
         id: sync
         env:
-          PAMPADU_TOKEN_STATE: ${{ secrets.PAMPADU_TOKEN_STATE }}
-          PAMPADU_SECRETS_WRITER: ${{ secrets.PAMPADU_SECRETS_WRITER }}
-          PAMPADU_CATALOG_CACHE_KEY: ${{ secrets.PAMPADU_CATALOG_CACHE_KEY }}
+          PAMPADU_SYNC_TOKEN_STATE: ${{ secrets.PAMPADU_SYNC_TOKEN_STATE }}
+          PAMPADU_SYNC_ENV_WRITER: ${{ secrets.PAMPADU_SYNC_ENV_WRITER }}
+          PAMPADU_SYNC_CACHE_KEY: ${{ secrets.PAMPADU_SYNC_CACHE_KEY }}
+          PAMPADU_SYNC_WRITER_EXPIRES_UTC: ${{ vars.PAMPADU_SYNC_WRITER_EXPIRES_UTC }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           python3 - <<'PY'
           import base64, ctypes, ctypes.util, hashlib, io, json, os, re, secrets, subprocess, sys, time
           import urllib.error, urllib.parse, urllib.request, zipfile, zlib
-          from datetime import datetime, timezone
+          from datetime import date, datetime, timezone
           from pathlib import Path
           
           REPO = "annushka100400-code/profit-ryadom-data"
           GH = "https://api.github.com/repos/" + REPO
+          ENVIRONMENT = "pampadu-sync"
+          ENV_API = "/environments/" + ENVIRONMENT
+          EXPIRY = "PAMPADU_SYNC_WRITER_EXPIRES_UTC"
           PAMP = "https://finoffers.pampadu.ru/api/clientData"
-          STATE = "PAMPADU_TOKEN_STATE"
-          WRITER = "PAMPADU_SECRETS_WRITER"
-          CACHEKEY = "PAMPADU_CATALOG_CACHE_KEY"
-          ARTIFACT = "pampadu-catalog-encrypted"
+          STATE = "PAMPADU_SYNC_TOKEN_STATE"
+          WRITER = "PAMPADU_SYNC_ENV_WRITER"
+          CACHEKEY = "PAMPADU_SYNC_CACHE_KEY"
+          ARTIFACT = "pampadu-sync-catalog-encrypted"
           FILENAME = "catalog.bin"
           LIMIT = 20_000_000
           CIPHER_LIMIT = 4_000_000
-          MAGIC = b"PRPAMP1"
+          MAGIC = b"PRPAMPENV1"
           
           class SafeError(Exception):
               pass
@@ -104,8 +109,8 @@ jobs:
           def gh_set_secret(name, value, writer):
               if name not in (STATE, CACHEKEY):
                   stop("Secret name outside fixed allowlist")
-              # gh encrypts with repository public key. Send value on stdin, not command line.
-              # No extra repository/account rights needed beyond Secrets:write + Metadata:read.
+              # gh encrypts with environment public key. Send value on stdin, not command line.
+              # Only Environments:write + automatic Metadata:read are needed; NO repo Secrets access.
               env = {k:v for k,v in os.environ.items()
                      if not k.startswith("PAMPADU_") and k not in
                      ("GITHUB_TOKEN","GH_TOKEN","GH_DEBUG","GH_ENTERPRISE_TOKEN","GITHUB_ENTERPRISE_TOKEN")}
@@ -116,7 +121,7 @@ jobs:
                   if delay:
                       time.sleep(delay)
                   try:
-                      p = subprocess.run(["gh","secret","set",name,"--repo",REPO],
+                      p = subprocess.run(["gh","secret","set",name,"--repo",REPO,"--env",ENVIRONMENT],
                           input=value.encode("utf-8"), stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, timeout=30, env=env)
                       if p.returncode == 0:
@@ -155,10 +160,41 @@ jobs:
                   stop("GitHub run/secret timestamp unavailable")
           
           def guard_queued(meta, created):
-              # Repository secrets are snapped at queue time, not job start. Re-runs are forbidden.
+              # Environment secrets are snapped at job start. Use run start as a conservative bound.
               # Refuse even identical second; next scheduled fresh run can continue.
               if not isinstance(meta,dict) or epoch(meta.get("updated_at")) >= epoch(created):
-                  stop("Secret changed after this run was queued; wait for a fresh run, not re-run")
+                  stop("Environment secret changed after this run started; wait for a fresh run, not re-run")
+          
+          
+          def validate_expiry(value,today=None):
+              if not isinstance(value,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",value):
+                  stop("Set protected environment variable PAMPADU_SYNC_WRITER_EXPIRES_UTC (YYYY-MM-DD) before activation")
+              try:
+                  deadline=date.fromisoformat(value)
+              except ValueError:
+                  stop("Invalid writer expiry date")
+              today=today or datetime.now(timezone.utc).date()
+              remaining=(deadline-today).days
+              if remaining<=0:
+                  stop("Environment writer expiry date reached; renew before further authenticated requests")
+              return remaining
+          
+          def validate_environment(writer,expiry,created,gh_token,get=gh_json):
+              # No fallback to a similarly named repository secret or variable:
+              # each required name must exist in the dedicated environment.
+              guard_queued(get(ENV_API+"/secrets/"+STATE,writer),created)
+              guard_queued(get(ENV_API+"/secrets/"+WRITER,writer),created)
+              var=get(ENV_API+"/variables/"+EXPIRY,writer)
+              if not isinstance(var,dict) or var.get("value")!=expiry:
+                  stop("Expiry variable is not configured in the dedicated environment")
+              policy=get(ENV_API,gh_token)
+              branch_policy=policy.get("deployment_branch_policy") or {}
+              if branch_policy.get("custom_branch_policies") is not True:
+                  stop("Restrict environment Deployment branches and tags to selected branch main before activation")
+              rules=get(ENV_API+"/deployment-branch-policies?per_page=100",gh_token)
+              actual=rules.get("branch_policies") or []
+              if len(actual)!=1 or actual[0].get("name")!="main" or actual[0].get("type")!="branch":
+                  stop("Environment must allow only branch main; no tags or other branches")
           
           def offers_request(access, get=raw_get, sleep=time.sleep):
               # Catalog GET is idempotent and can retry transient failures with bounded backoff.
@@ -380,18 +416,25 @@ jobs:
               writer=os.environ.get(WRITER,"")
               key_string=os.environ.get(CACHEKEY,"")
               if (not raw or not writer) and not key_string:
-                  print("Pampadu pilot not activated: protected token pair and scoped writer required. No authenticated call.")
+                  if os.environ.get("GITHUB_REPOSITORY")==REPO and os.environ.get("GITHUB_REF")=="refs/heads/main":
+                      env_meta=gh_json(ENV_API,os.environ["GITHUB_TOKEN"])
+                      if env_meta.get("name")!=ENVIRONMENT:
+                          stop("Dedicated environment identity not verified")
+                      print("Dedicated GitHub environment verified:",ENVIRONMENT)
+                      if (env_meta.get("deployment_branch_policy") or {}).get("custom_branch_policies") is not True:
+                          print("Before activation: configure Selected branches and tags, type Branch, name main only.")
+                  print("Pampadu pilot not activated: protected token pair and scoped environment writer required. No authenticated call.")
                   return
               if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_REF")!="refs/heads/main":
                   stop("Repository/branch outside allowlist")
               if os.environ.get("GITHUB_RUN_ATTEMPT")!="1":
-                  stop("Re-runs prohibited because repository secret snapshot may be stale")
+                  stop("Re-runs prohibited because environment secret snapshot may be stale")
               run_id=os.environ.get("GITHUB_RUN_ID","")
               if not run_id.isdecimal():
                   stop("Invalid GitHub run metadata")
               gh_token=os.environ["GITHUB_TOKEN"]
               run=gh_json("/actions/runs/"+run_id,gh_token)
-              created=run["created_at"]
+              created=run.get("run_started_at") or run["created_at"]
               crypto=SecretBox()
               previous=None
               output=Path(os.environ["RUNNER_TEMP"])/FILENAME
@@ -409,13 +452,19 @@ jobs:
                       atomic_write(output,encrypted)
               if not raw or not writer:
                   stop("Protected token pair or writer no longer available; encrypted cache preserved")
-              guard_queued(gh_json("/actions/secrets/"+STATE,writer),created)
+              expiry=os.environ.get(EXPIRY,"")
+              remaining=validate_expiry(expiry)
+              if remaining<=7:
+                  print("::warning::Pampadu environment writer expires in 7 days or less; days remaining: "+str(remaining))
+              elif remaining<=14:
+                  print("::warning::Pampadu environment writer expires in 14 days or less; days remaining: "+str(remaining))
+              validate_environment(writer,expiry,created,gh_token)
               state=parse_state(raw)
               save=lambda name,value:gh_set_secret(name,value,writer)
-              meta=gh_json("/actions/secrets/"+CACHEKEY,writer,allow_missing=True)
+              meta=gh_json(ENV_API+"/secrets/"+CACHEKEY,writer,allow_missing=True)
               if not key_string:
                   if meta is not None:
-                      stop("Cache secret exists but was not in queued snapshot; wait for fresh run")
+                      stop("Cache secret exists but was not in job snapshot; wait for fresh run")
                   # No preexisting encrypted cache may ever be made inaccessible by replacing its key.
                   if gh_json("/actions/artifacts?name="+ARTIFACT+"&per_page=1",gh_token).get("total_count",0):
                       stop("Cache key missing while encrypted cache exists; no replacement")
@@ -506,6 +555,34 @@ jobs:
               sequence=iter([(503,{},b""),(200,{},json_bytes([row]))])
               check(offers_request("fake-access",lambda u,h:next(sequence),lambda _:None)==[row])
               check(rejects(lambda:offers_request("fake-access",lambda u,h:(429,{"Retry-After":"120"},b""),lambda _:None)))
+              check(validate_expiry("2027-01-11",date(2026,12,28))==14)
+              check(validate_expiry("2027-01-04",date(2026,12,28))==7)
+              check(rejects(lambda:validate_expiry("",date(2026,12,28))))
+              check(rejects(lambda:validate_expiry("2026-12-28",date(2026,12,28))))
+              check(rejects(lambda:validate_expiry("2027-02-31",date(2026,12,28))))
+              md={"updated_at":"2026-01-01T00:00:00Z"}
+              check_created="2026-01-02T00:00:00Z"
+              expected_expiry="2027-01-11"
+              def env_fixture(path,token):
+                  if path in (ENV_API+"/secrets/"+STATE,ENV_API+"/secrets/"+WRITER):
+                      check(token=="fixture-writer")
+                      return md
+                  if path==ENV_API+"/variables/"+EXPIRY:
+                      check(token=="fixture-writer")
+                      return {"value":expected_expiry}
+                  check(token=="fixture-gh")
+                  if path==ENV_API:
+                      return {"deployment_branch_policy":{"custom_branch_policies":True}}
+                  if path==ENV_API+"/deployment-branch-policies?per_page=100":
+                      return {"branch_policies":[{"name":"main","type":"branch"}]}
+                  stop("Unexpected API path")
+              validate_environment("fixture-writer",expected_expiry,check_created,"fixture-gh",env_fixture)
+              check(rejects(lambda:validate_environment("fixture-writer",expected_expiry,check_created,"fixture-gh",
+                  lambda path,token: None if path==ENV_API+"/secrets/"+STATE else env_fixture(path,token))))
+              check(rejects(lambda:validate_environment("fixture-writer",expected_expiry,check_created,"fixture-gh",
+                  lambda path,token: {"deployment_branch_policy":None} if path==ENV_API else env_fixture(path,token))))
+              check(rejects(lambda:validate_environment("fixture-writer",expected_expiry,check_created,"fixture-gh",
+                  lambda path,token: {"branch_policies":[{"name":"main","type":"tag"}]} if "/deployment-branch-policies?" in path else env_fixture(path,token))))
               print("Synthetic security and catalog tests passed:",test_count)
           
           try:
@@ -523,7 +600,7 @@ jobs:
         if: always() && steps.sync.outputs.has_cache == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: pampadu-catalog-encrypted
+          name: pampadu-sync-catalog-encrypted
           path: ${{ runner.temp }}/catalog.bin
           if-no-files-found: error
           compression-level: 0
