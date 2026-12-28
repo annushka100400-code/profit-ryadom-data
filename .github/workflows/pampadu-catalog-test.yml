@@ -179,6 +179,15 @@ jobs:
                   stop("Environment writer expiry date reached; renew before further authenticated requests")
               return remaining
           
+          def expiry_warning(remaining):
+              if remaining<=2:
+                  return "Pampadu environment writer expires in 2 days or less; renew now"
+              if remaining<=7:
+                  return "Pampadu environment writer expires in 7 days or less"
+              if remaining<=14:
+                  return "Pampadu environment writer expires in 14 days or less"
+              return None
+          
           def validate_environment(writer,expiry,created,gh_token,get=gh_json):
               # No fallback to a similarly named repository secret or variable:
               # each required name must exist in the dedicated environment.
@@ -464,11 +473,13 @@ jobs:
                   stop("Protected token pair or writer no longer available; encrypted cache preserved")
               expiry=os.environ.get(EXPIRY,"")
               remaining=validate_expiry(expiry)
-              if remaining<=7:
-                  print("::warning::Pampadu environment writer expires in 7 days or less; days remaining: "+str(remaining))
-              elif remaining<=14:
-                  print("::warning::Pampadu environment writer expires in 14 days or less; days remaining: "+str(remaining))
               validate_environment(writer,expiry,created,gh_token)
+              # Date is non-secret, owner-entered, checked against environment metadata.
+              # Actual PAT lifetime is not disclosed by this API; earlier revocation can still fail.
+              print("Pampadu environment writer configured expiry UTC date: "+expiry+"; days remaining: "+str(remaining))
+              warning=expiry_warning(remaining)
+              if warning:
+                  print("::warning::"+warning+"; days remaining: "+str(remaining))
               state=parse_state(raw)
               register_token_masks(state)
               save=lambda name,value:gh_set_secret(name,value,writer)
@@ -570,6 +581,10 @@ jobs:
               check(rejects(lambda:offers_request("fake-access",lambda u,h:(429,{"Retry-After":"120"},b""),lambda _:None)))
               check(validate_expiry("2027-01-11",date(2026,12,28))==14)
               check(validate_expiry("2027-01-04",date(2026,12,28))==7)
+              check(expiry_warning(15) is None)
+              check("14 days" in expiry_warning(14))
+              check("7 days" in expiry_warning(7))
+              check("2 days" in expiry_warning(2))
               check(rejects(lambda:validate_expiry("",date(2026,12,28))))
               check(rejects(lambda:validate_expiry("2026-12-28",date(2026,12,28))))
               check(rejects(lambda:validate_expiry("2027-02-31",date(2026,12,28))))
