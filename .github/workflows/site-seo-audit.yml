@@ -260,26 +260,3 @@ jobs:
         env:
           TUQO_API_KEY: ${{ secrets.TUQO_API_KEY }}
         run: python3 scripts/tuqo_site_patch.py
-
-  assortment-visual-check:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Validate published assortment and responsive layout
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/assortment-visual
-          google-chrome --version
-          for pair in 'desktop 1365,920' 'mobile 393,852'; do
-            read -r label size <<< "$pair"
-            google-chrome --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --hide-scrollbars --force-device-scale-factor=1 --user-data-dir="/tmp/assortment-${label}" --window-size="$size" --virtual-time-budget=9000 --screenshot="/tmp/assortment-visual/${label}.png" "https://profit-ryadom.com/?assortment-check=20261229#benefit-territory" >/tmp/chrome-${label}.txt 2>&1
-            test -s "/tmp/assortment-visual/${label}.png"
-          done
-      - name: Save public screenshots
-        uses: actions/upload-artifact@v4
-        with:
-          name: assortment-layout-screenshots
-          path: /tmp/assortment-visual/*.png
-          retention-days: 1
