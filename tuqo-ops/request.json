@@ -1,5 +1,5 @@
 {
   "mode": "plan",
-  "purpose": "Verify complete native site and calculate SEO correction fingerprint; no publication.",
-  "requested_at": "2026-12-27T17:48:50.265Z"
+  "purpose": "Read-only native manifest and rollback validation before owner-approved assortment update; no deployment.",
+  "requested_at": "2026-12-28T20:40:53.511Z"
 }
