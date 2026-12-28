@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "items": [
     {
+      "id": "piper:tag:github.com,2008:Repository/956792596/v1.9.3",
+      "tool": "piper",
+      "topic": "Озвучка",
+      "title": "v1.9.3: Merge pull request #500 from OHF-Voice/claude/release-1.9.3",
+      "source": "https://github.com/OHF-Voice/piper1-gpl/releases/tag/v1.9.3",
+      "updated": "2026-12-28T20:22:28Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
       "id": "ollama:tag:github.com,2008:Repository/658928958/v0.40.26",
       "tool": "ollama",
       "topic": "Локальные языковые модели",
