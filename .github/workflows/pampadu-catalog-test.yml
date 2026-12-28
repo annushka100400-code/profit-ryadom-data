@@ -36,7 +36,6 @@ jobs:
           PAMPADU_SYNC_ENV_WRITER: ${{ secrets.PAMPADU_SYNC_ENV_WRITER }}
           PAMPADU_SYNC_CACHE_KEY: ${{ secrets.PAMPADU_SYNC_CACHE_KEY }}
           PAMPADU_SYNC_WRITER_EXPIRES_UTC: ${{ vars.PAMPADU_SYNC_WRITER_EXPIRES_UTC }}
-          FORCE_REFRESH_TEST: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Test single authorized Pampadu token rotation' }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -475,6 +474,7 @@ jobs:
                       # Stage verified last-good ciphertext before auth/network calls.
                       # Upload even if token state or writer expires.
                       atomic_write(output,encrypted)
+                      print('Verified prior encrypted catalog restored:',len(previous['offers']))
               if not raw or not writer:
                   stop("Protected token pair or writer no longer available; encrypted cache preserved")
               expiry=os.environ.get(EXPIRY,"")
@@ -501,10 +501,7 @@ jobs:
                   save(CACHEKEY,key_string)
               else:
                   guard_queued(meta,created)
-              force_refresh=os.environ.get('FORCE_REFRESH_TEST','').lower()=='true'
-              if force_refresh and (previous is None or os.environ.get('GITHUB_EVENT_NAME')!='push'):
-                  stop('One-time refresh test requires a verified previous encrypted catalog and authorized fresh push')
-              offers=validate(sync_catalog(state,save,mask=register_token_masks,audit=print,force_refresh=force_refresh))
+              offers=validate(sync_catalog(state,save,mask=register_token_masks,audit=print))
               # No authentication strings may enter cache (even ciphertext).
               serialized=json_bytes(offers)
               for secret in (state["accessToken"],state["refreshToken"],writer,key_string):
