@@ -31,6 +31,29 @@ def enrich(row, title, official):
     if row.get('editorialVerified') is True and all(isinstance(row.get(k),str) and row[k].strip() for k in ('displayTitle','summary','benefit','practicalKey')):
         return {k:row[k] for k in ('displayTitle','summary','benefit','practicalKey')} | {'editorialReady':True,'editorialMode':'reviewed'}
     if not official or DRY.search(title) or LOCAL.search(urlsplit(row['link']).path):return {}
+    # Specific, source-scoped reader actions identified in actual official RSS.
+    host=urlsplit(row['link']).hostname or ''
+    exact_rules=[
+      ('cbr.ru','mfo-refund',r'клиентам МФО вернули переплаченные суммы',
+       'Переплатили микрофинансовой организации? Проверьте начисления',
+       'Банк России сообщил о возврате клиентам МФО переплаченных сумм.',
+       'Сверьте договор и выписки. Если нашли переплату, запросите расчёт у МФО; основания возврата уточните по сообщению регулятора.'),
+      ('cbr.ru','emergency-loans',r'банк россии рекомендует кредиторам реструктурировать долги за[её]мщиков в зоне чрезвычайной ситуации',
+       'Пострадали от чрезвычайной ситуации? Уточните возможность реструктуризации долга',
+       'Банк России рекомендовал кредиторам реструктурировать долги заёмщиков в зоне ЧС. Это рекомендация, не автоматическое списание.',
+       'Если относитесь к указанной категории, свяжитесь со своим кредитором и уточните условия.'),
+      ('sfr.gov.ru','sfr-holiday-contact',r'соцфонд: в новогодние каникулы контакт-центр будет работать в круглосуточном режиме',
+       'Вопросы о пособиях и пенсиях в праздники: Соцфонд будет на связи',
+       'Социальный фонд сообщил о круглосуточной работе контакт-центра на новогодних каникулах.',
+       'Если возникнут вопросы о выплатах, уточните официальный номер и порядок консультации в сообщении фонда.'),
+      ('mintrud.gov.ru','self-employed-sickpay',r'в 20\d{2} году вырастут максимальные суммы оплаты больничных для самозанятых граждан',
+       'Больничные самозанятых: проверьте условия и новые максимальные суммы',
+       'Минтруд сообщил об увеличении максимальных сумм оплаты больничных для самозанятых.',
+       'Перед оформлением уточните условия участия, взносы и право на выплаты в официальном сообщении.'),
+    ]
+    for domain,key,pattern,headline,summary,benefit in exact_rules:
+        if (host==domain or host.endswith('.'+domain)) and re.fullmatch(pattern,title,re.I):
+            return dict(displayTitle=headline,summary=summary,benefit=benefit,practicalKey=key,editorialReady=True,editorialMode='primary-rule')
     for key,pat,headline,summary,benefit in RULES:
         if pat.search(title):
             # Preserve the exact source topic and any numeric facts in the linked original.
@@ -44,3 +67,4 @@ def enrich(row, title, official):
             if amount: summary+=' Указанное значение: '+amount.group(0).strip()+'.'
             return dict(displayTitle=headline,summary=summary,benefit=benefit,practicalKey=key,editorialReady=True,editorialMode='primary-rule')
     return {}
+
