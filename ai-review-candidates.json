@@ -2,6 +2,36 @@
   "schemaVersion": 1,
   "items": [
     {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@1.123.113",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@1.123.113",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%401.123.113",
+      "updated": "2026-12-29T09:16:40Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/v1",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "v1: :rocket: Release 1.123.113 (#48890)",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/v1",
+      "updated": "2026-12-29T08:27:53Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@2.50.21",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@2.50.21",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%402.50.21",
+      "updated": "2026-12-29T08:21:53Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
       "id": "piper:tag:github.com,2008:Repository/956792596/v1.9.3",
       "tool": "piper",
       "topic": "Озвучка",
