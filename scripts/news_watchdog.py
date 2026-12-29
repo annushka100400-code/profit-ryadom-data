@@ -15,7 +15,7 @@ def should_dispatch(feed, runs, now):
         return "invalid feed; investigate"
     age=now-stamp(feed["checkedAt"])
     if age < dt.timedelta(0): return "invalid timestamp; investigate"
-    if age <= dt.timedelta(hours=3): return "fresh"
+    if age <= dt.timedelta(hours=2,minutes=30): return "fresh"
     for r in runs:
         if r.get("status") in {"queued","in_progress","requested","waiting","pending"}:
             return "existing run active"
