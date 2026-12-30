@@ -19,7 +19,7 @@ jobs:
           from playwright.sync_api import sync_playwright
           from PIL import Image,ImageDraw
           BASE='https://profit-ryadom.com'
-          ADDON="/* Compact desktop carousel: preserve image proportions and blend only unused left-side space. */\n@media(min-width:1050px){\n.prc-slide{aspect-ratio:3.55/1}\n.prc-slide:not(.prc-festive) .prc-art{object-fit:contain;object-position:right center;-webkit-mask-image:linear-gradient(90deg,transparent 0%,transparent 15.5%,#000 27%,#000 100%);mask-image:linear-gradient(90deg,transparent 0%,transparent 15.5%,#000 27%,#000 100%)}\n.prc-slide[data-slide=\"auto\"]{background:linear-gradient(180deg,#12313a 0%,#21383b 20%,#0b262e 40%,#051f26 60%,#0b1614 80%,#081113 100%)}\n.prc-slide[data-slide=\"cards\"]{background:linear-gradient(180deg,#0e352e,#0b302a,#082c25,#052722,#02221e,#011d1d)}\n.prc-slide[data-slide=\"shopping\"]{background:linear-gradient(180deg,#12302a,#102e2b,#0d2a28,#0b2723,#0a2522,#0c2a27)}\n.prc-slide[data-slide=\"travel\"]{background:linear-gradient(180deg,#63afeb,#7fc1f0,#a0cdee,#32aed6,#59b9cf,#c0c9cf)}\n.prc-slide[data-slide=\"work\"]{background:linear-gradient(180deg,#072224,#072124,#082224,#092425,#082325,#082224)}\n.prc-festive .prc-art{object-fit:contain;object-position:right center;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 27%,#000 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 27%,#000 100%)}\n}\n"
+          ADDON="/* Compact desktop carousel: preserve image proportions and blend only unused left-side space. */\n@media(min-width:1050px){\n.prc-slide{aspect-ratio:3.55/1}\n.prc-slide:not(.prc-festive) .prc-art{object-fit:contain;object-position:right center;-webkit-mask-image:linear-gradient(90deg,transparent 0%,transparent 15.5%,#000 27%,#000 100%);mask-image:linear-gradient(90deg,transparent 0%,transparent 15.5%,#000 27%,#000 100%)}\n.prc-slide[data-slide=\"auto\"]{background:linear-gradient(180deg,#12313a 0%,#21383b 20%,#0b262e 40%,#051f26 60%,#0b1614 80%,#081113 100%)}\n.prc-slide[data-slide=\"cards\"]{background:linear-gradient(180deg,#0e352e,#0b302a,#082c25,#052722,#02221e,#011d1d)}\n.prc-slide[data-slide=\"shopping\"]{background:linear-gradient(180deg,#12302a,#102e2b,#0d2a28,#0b2723,#0a2522,#0c2a27)}\n.prc-slide[data-slide=\"travel\"]{background:linear-gradient(180deg,#63afeb,#7fc1f0,#a0cdee,#32aed6,#59b9cf,#c0c9cf)}\n.prc-slide[data-slide=\"work\"]{background:linear-gradient(180deg,#072224,#072124,#082224,#092425,#082325,#082224)}\n.prc-festive .prc-art{object-fit:contain;object-position:right center;-webkit-mask-image:linear-gradient(90deg,transparent 0%,transparent 23%,#000 35%,#000 100%);mask-image:linear-gradient(90deg,transparent 0%,transparent 23%,#000 35%,#000 100%)}\n}\n"
           CSS='/assets/pr-carousel-20261229.css'
           JS='/assets/pr-carousel-20261229.js'
           def grab(path):
@@ -40,7 +40,7 @@ jobs:
           css=grab(CSS)
           assert hashlib.sha256(css).hexdigest()=='b0d4c9a468af206ea04ad6ad12d25df7995272a75280fb74e39bfe79590cc120'
           candidate=css+ADDON.encode()
-          assert hashlib.sha256(candidate).hexdigest()=='d89f86bafb58c069286d9823a06b0ac0f92f5d21e89308b59d273a12f98ab70e'
+          assert hashlib.sha256(candidate).hexdigest()=='ee69d6d0cdfa0dbe06e43c13eb0b5c61cee4c2cabca12ffa25822a3cc38ac34b'
           js=grab(JS)
           assert hashlib.sha256(js).hexdigest()=='f6f61ddce13c86535c73cc44aac0641cf37a9ef3eb3b59f389bb0c06b3ae54f1'
           assetcache={JS:js}
@@ -94,6 +94,7 @@ jobs:
                                   active=page.locator('.prc-slide[aria-hidden=false]')
                                   active.wait_for()
                                   page.wait_for_function('document.querySelector(".prc-slide[aria-hidden=false] img").complete && document.querySelector(".prc-slide[aria-hidden=false] img").naturalWidth>0',timeout=15000)
+                                  active.locator('img').evaluate('(img)=>img.decode()');page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
                                   shot=win.screenshot(type='jpeg',quality=55);im=Image.open(io.BytesIO(shot));im.thumbnail((1040,360));shots[width].append(im.copy())
                                   if index<5:
                                       page.locator('.prc-next').click()
