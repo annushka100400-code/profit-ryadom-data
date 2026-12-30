@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "items": [
     {
+      "id": "rembg:tag:github.com,2008:Repository/286500101/v2.0.99",
+      "tool": "rembg",
+      "topic": "Изображения",
+      "title": "v2.0.99",
+      "source": "https://github.com/danielgatis/rembg/releases/tag/v2.0.99",
+      "updated": "2026-12-30T05:35:28Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
       "id": "ollama:tag:github.com,2008:Repository/658928958/v0.41.0-rc1",
       "tool": "ollama",
       "topic": "Локальные языковые модели",
