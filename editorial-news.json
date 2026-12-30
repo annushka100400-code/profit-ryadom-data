@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "category": "news",
   "homePolicyVersion": 2,
-  "updatedAt": "2026-12-30T02:40:02Z",
+  "updatedAt": "2026-12-30T04:17:00Z",
   "items": [
     {
       "title": "Банк России сохранил ключевую ставку на уровне 14% годовых",
@@ -182,6 +182,25 @@
       "homeEligible": true,
       "primarySource": "https://sfr.gov.ru/press_center/news~2026/12/28/287886",
       "legacyBridge": true
+    },
+    {
+      "title": "НДФЛ с 2027 года: что изменится для физических лиц",
+      "sourceTitle": "НДФЛ с 2027 года: что изменится для физических лиц",
+      "source": "ФНС России",
+      "link": "https://www.nalog.gov.ru/rn65/news/activities_fts/16687050/",
+      "primarySource": "https://www.nalog.gov.ru/rn65/news/activities_fts/16687050/",
+      "published": "2026-12-28T02:21:00+03:00",
+      "dateLabel": "2026-12-28",
+      "editorialVerified": true,
+      "activeUntil": "2027-01-31T18:59:59Z",
+      "reviewedUntil": "2027-01-31T18:59:59Z",
+      "sourceStatus": "200",
+      "homeEligible": true,
+      "practicalKey": "deposit-tax-2027",
+      "displayTitle": "Вклады и зарплата: с января меняется расчёт НДФЛ",
+      "summary": "С 1 января 2027 года облагаемые проценты по вкладам войдут в общую шкалу НДФЛ вместе с большинством других доходов. Банки начнут удерживать 13% с облагаемой части процентов; ФНС сверит итог по всем источникам.",
+      "benefit": "Если есть вклады в нескольких банках, сохраняйте справки о выплаченных процентах. Не путайте удержания за 2027 год с налоговым уведомлением за 2026 год.",
+      "topic": "Налоги и права"
     }
   ]
 }
