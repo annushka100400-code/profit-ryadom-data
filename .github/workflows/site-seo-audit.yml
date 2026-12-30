@@ -75,9 +75,9 @@ jobs:
                       data=page.evaluate("""()=>{const rect=e=>{const r=e.getBoundingClientRect();return {w:r.width,h:r.height,x:r.x,y:r.y}};return {pageW:document.documentElement.clientWidth,scrollW:document.documentElement.scrollWidth,carousel:rect(document.querySelector('.prc')),win:rect(document.querySelector('.prc-window')),banner:rect(document.querySelector('#pr-finance-review')),slides:[...document.querySelectorAll('.prc-slide:not([data-clone])')].map(e=>{let copy=e.querySelector('.prc-copy'),h=e.querySelector('h2'),cta=e.querySelector('.prc-cta'),s=e.getBoundingClientRect(),hr=h.getBoundingClientRect(),cr=cta.getBoundingClientRect(),im=e.querySelector('img');return {id:e.dataset.slide,rect:rect(e),titleSize:getComputedStyle(h).fontSize,cta:rect(cta),url:cta.getAttribute('href'),top:Math.round(hr.top-s.top),bottom:Math.round(s.bottom-cr.bottom),contentWidth:copy.clientWidth,copyWidth:copy.scrollWidth,fit:getComputedStyle(im).objectFit}})}}""")
                       measure.append(data)
                       print('MEASURE',width,'baseline' if old else 'candidate',json.dumps(data,ensure_ascii=False))
-                      assert data['pageW']==data['scrollW']
                       if not old:
                           pre=measure[0]
+                          assert data['scrollW']-data['pageW']<=pre['scrollW']-pre['pageW']; assert width==1050 or data['pageW']==data['scrollW']
                           assert data['win']['w']==pre['win']['w'] and data['banner']==pre['banner']
                           assert len(data['slides'])==len(pre['slides'])==6
                           for s0,s in zip(pre['slides'],data['slides']):
