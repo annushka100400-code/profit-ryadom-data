@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "category": "news",
   "writer": "profit-github-actions-v2",
-  "updatedAt": "2026-12-29T18:29:47Z",
+  "updatedAt": "2026-12-30T04:17:44Z",
   "items": [
     {
       "title": "До 31 декабря: проверьте, можно ли вернуть налог за 2023 год",
@@ -92,6 +92,29 @@
       "editorialMode": "reviewed",
       "homeEligible": true,
       "primarySource": "https://epp.genproc.gov.ru/ru/proc_59/activity/legal-education/explain/e8777929/",
+      "sourceStatus": "200",
+      "reviewedUntil": "2027-01-31T18:59:59Z",
+      "editorialVerified": true
+    },
+    {
+      "title": "Вклады и зарплата: с января меняется расчёт НДФЛ",
+      "sourceTitle": "НДФЛ с 2027 года: что изменится для физических лиц",
+      "source": "ФНС России",
+      "link": "https://www.nalog.gov.ru/rn65/news/activities_fts/16687050/",
+      "published": "2026-12-27T23:21:00Z",
+      "dateLabel": "2026-12-28",
+      "topic": "Налоги и права",
+      "score": 32,
+      "activeUntil": "2027-01-31T18:59:59Z",
+      "official": true,
+      "displayTitle": "Вклады и зарплата: с января меняется расчёт НДФЛ",
+      "summary": "С 1 января 2027 года облагаемые проценты по вкладам войдут в общую шкалу НДФЛ вместе с большинством других доходов. Банки начнут удерживать 13% с облагаемой части процентов; ФНС сверит итог по всем источникам.",
+      "benefit": "Если есть вклады в нескольких банках, сохраняйте справки о выплаченных процентах. Не путайте удержания за 2027 год с налоговым уведомлением за 2026 год.",
+      "practicalKey": "deposit-tax-2027",
+      "editorialReady": true,
+      "editorialMode": "reviewed",
+      "homeEligible": true,
+      "primarySource": "https://www.nalog.gov.ru/rn65/news/activities_fts/16687050/",
       "sourceStatus": "200",
       "reviewedUntil": "2027-01-31T18:59:59Z",
       "editorialVerified": true
