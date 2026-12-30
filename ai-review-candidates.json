@@ -2,6 +2,36 @@
   "schemaVersion": 1,
   "items": [
     {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@3.7.7",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@3.7.7",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%403.7.7",
+      "updated": "2026-12-30T08:31:30Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@2.50.22",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@2.50.22",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%402.50.22",
+      "updated": "2026-12-30T08:20:37Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@3.8.3",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@3.8.3",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%403.8.3",
+      "updated": "2026-12-30T08:18:42Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
       "id": "rembg:tag:github.com,2008:Repository/286500101/v2.0.99",
       "tool": "rembg",
       "topic": "Изображения",
