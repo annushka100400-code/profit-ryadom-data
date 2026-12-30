@@ -1,123 +1,262 @@
-name: One-time finance banner visual QA
+name: Проверка поисковой готовности сайта
 on:
+  schedule:
+    - cron: '10 4 * * *'
+  workflow_dispatch:
   push:
-    branches: ['qa/finance-banner-20261230']
-    paths: ['.github/workflows/site-seo-audit.yml']
+    paths:
+      - '.github/workflows/site-seo-audit.yml'
+      - 'tuqo-ops/request.json'
+
 permissions:
   contents: read
+
+concurrency:
+  group: profit-site-seo-audit
+  cancel-in-progress: false
+
 jobs:
-  visual:
+  audit:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Install free browser test packages
-        run: python3 -m pip install --quiet playwright pillow
-      - name: Read-only visual test, no publication
+      - name: Check sitemap robots canonical and domain migration
+        shell: bash
         run: |
           python3 - <<'PY'
-          import hashlib, urllib.parse, urllib.request, json, re, time, mimetypes, shutil, base64, datetime
-          from playwright.sync_api import sync_playwright
-          BASE='https://profit-ryadom.com'
-          BANNER="<style id=\"pr-finance-review-style\">\n.pr-finance-review{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:16px;margin:12px 0;padding:5px 16px;min-height:54px;border:1px solid #d5b77b;border-radius:12px;background:linear-gradient(105deg,#fffbef 0%,#fcf3dc 56%,#fff9e8 100%);color:#103f43;text-decoration:none;box-shadow:0 1px 3px #8e713311}\n.pr-finance-review:hover{border-color:#b78a3b;box-shadow:0 2px 6px #8e713326}.pr-finance-review:focus-visible{outline:3px solid #ad7b27;outline-offset:3px}\n.pr-finance-review .pr-review-number{display:flex;align-items:center;justify-content:center;min-width:80px;padding:0 16px 0 0;border-right:1px solid #bba06b;color:#775313;font:italic 700 42px/.98 Georgia,serif;font-variant-numeric:lining-nums}\n.pr-finance-review .pr-review-number-value{display:inline-block;transform-origin:center;animation:pr-review-gold-pulse 7.5s ease-in-out infinite;will-change:transform}\n@keyframes pr-review-gold-pulse{0%,78%,100%{transform:scale(1);text-shadow:none;color:#775313}84%{transform:scale(1.035);text-shadow:0 0 7px #dca94a66;color:#9b6b16}90%{transform:scale(1);text-shadow:0 0 4px #dca94a25;color:#775313}}\n@media(prefers-reduced-motion:reduce){.pr-finance-review .pr-review-number-value{animation:none;will-change:auto;transform:none;text-shadow:none}}\n.pr-finance-review .pr-review-copy{min-width:0;display:grid;gap:2px}.pr-finance-review .pr-review-title{font:800 clamp(16px,1.42vw,22px)/1.12 Arial,sans-serif;letter-spacing:-.24px}.pr-finance-review .pr-review-subtitle{font:400 13px/1.2 Arial,sans-serif;color:#456165}\n.pr-finance-review .pr-review-month{border-right:1px solid #bba06b;padding-right:24px;font:700 14px/1.2 Arial,sans-serif;white-space:nowrap;letter-spacing:.35px}\n.pr-finance-review .pr-review-cta{white-space:nowrap;display:flex;align-items:center;justify-content:center;min-height:34px;padding:7px 17px;border-radius:7px;background:#07535d;color:#fff;font:700 14px/1.2 Arial,sans-serif}.pr-finance-review:hover .pr-review-cta{background:#096974}\n@media(max-width:720px){.pr-finance-review{grid-template-columns:auto minmax(0,1fr) auto;gap:7px 10px;padding:8px 10px;min-height:0;margin:9px 0}.pr-finance-review .pr-review-number{grid-row:1/3;min-width:55px;padding:0 10px 0 0;font-size:36px}.pr-finance-review .pr-review-copy{grid-column:2/4}.pr-finance-review .pr-review-title{font-size:15px;line-height:1.15}.pr-finance-review .pr-review-subtitle{font-size:11px;line-height:1.25}.pr-finance-review .pr-review-month{grid-column:2;border:0;padding:0;font-size:11px;white-space:normal}.pr-finance-review .pr-review-cta{grid-column:3;min-height:30px;font-size:11px;padding:6px 9px}}\n@media(max-width:340px){.pr-finance-review .pr-review-number{min-width:46px;font-size:31px;padding-right:7px}.pr-finance-review .pr-review-month{font-size:10px}.pr-finance-review .pr-review-cta{padding:5px 6px;font-size:10px}}\n</style><a id=\"pr-finance-review\" class=\"pr-finance-review\" href=\"/finance-2027-01.html\" aria-label=\"17 изменений, которые коснутся ваших денег — ЯНВАРЬ 2027\"><span class=\"pr-review-number\"><span class=\"pr-review-number-value\">17</span></span><span class=\"pr-review-copy\"><strong class=\"pr-review-title\">изменений, которые коснутся ваших денег</strong><span class=\"pr-review-subtitle\">Пенсии, зарплаты, пособия, налоги и вклады.</span></span><span class=\"pr-review-month\">ЯНВАРЬ 2027</span><span class=\"pr-review-cta\">Читать обзор →</span></a>\n"
-          def grab(path):
-              u=urllib.parse.urlsplit(path)
-              assert not u.netloc and u.path.startswith('/') and '..' not in u.path
-              req=urllib.request.Request(BASE+u.path+'?pr_qa=1',headers={'User-Agent':'ProfitRyadomQA/1.0'})
-              with urllib.request.urlopen(req,timeout=12) as res:
-                  assert urllib.parse.urlsplit(res.geturl()).hostname=='profit-ryadom.com'
-                  return res.read()
-          def normalize(b):
-              pos=b.find(b'<style>\n.tqf.tqf{')
-              if pos>=0:
-                  tail=b.rfind(b'</body></html>')
-                  assert tail>pos and b'Tuqo</b>' in b[pos:tail]
-                  return b[:pos]+b[tail:]
-              return b
-          def check(b,d):
-              assert hashlib.sha256(b).hexdigest()==d, 'Source differs from confirmed release: '+hashlib.sha256(b).hexdigest()
-          idx=normalize(grab('/index.html'))
-          check(idx,'e228b77d091d22df42f247a7afdfaaac1da09ad7c06c2fbfc679f53eddaab4e1')
-          js=grab('/assets/pr-deals-20261225.js')
-          check(js,'8fcad106a4e710e39b82c05232494257b53fb13ca526a65757f6a88396cce466')
-          article=normalize(grab('/finance-2027-01.html'))
-          check(article,'7e8379bdf7cf7c726da563eeb3bf7bf0439152405afc3e74e4cf397488006743')
-          current=idx.decode()
-          start=current.index('<section class="pr-int pr-moment" id="pr-moment-ticker"')
-          end=current.index('<link rel="stylesheet" href="/assets/pr-carousel',start)
-          candidate=(current[:start]+BANNER+current[end:]).encode()
-          check(candidate,'51e21f7564f6e9d74600facd0a76b88dca73647c52764b0a959a1cd7021705fa')
-          old=b'selected=[...preferred,...other].slice(0,Math.min(3,active.length>1?active.length-1:active.length));'
-          new=b'selected=list&&!link?[...preferred,...other]:[...preferred,...other].slice(0,Math.min(3,active.length>1?active.length-1:active.length));'
-          assert js.count(old)==1
-          dealjs=js.replace(old,new)
-          check(dealjs,'95e83a1e7e3aba1abaa801feb7542ea5761f9401a1e532d966ad8366249c0319')
-          print('Source and candidate: exact known hashes, verified')
-          fixture_url='https://raw.githubusercontent.com/annushka100400-code/profit-ryadom-data/main/deals.json'
-          with urllib.request.urlopen(fixture_url,timeout=12) as res: fixture=res.read()
-          expected=['/deals.html#'+i['id'] for i in sorted([i for i in json.loads(fixture)['items'] if i['start']<='2026-12-30'<=i['end']],key=lambda i:i['placement']!='home')]
-          assert len(expected)==4
-          assets={'/finance-2027-01.html':article}
-          with sync_playwright() as p:
-              exe=shutil.which('google-chrome') or shutil.which('chromium')
-              assert exe,'Standard runner Chrome unavailable'
-              b=p.chromium.launch(executable_path=exe,headless=True,args=['--no-sandbox'])
-              for width,height in [(1417,900),(393,852),(320,700)]:
-                  for original in [True,False] if width==1417 else [False]:
-                      ctx=b.new_context(viewport={'width':width,'height':height},reduced_motion='reduce',service_workers='block',is_mobile=width<500,has_touch=width<500)
-                      def route(r):
-                          u=urllib.parse.urlsplit(r.request.url)
-                          if r.request.url==fixture_url:
-                              r.fulfill(status=200,content_type='application/json',body=fixture,headers={'Access-Control-Allow-Origin':'*'})
-                              return
-                          if u.hostname!='qa.invalid': r.abort();return
-                          path=u.path
-                          if path in ('/','/index.html'): data=idx if original else candidate
-                          elif path=='/assets/pr-deals-20261225.js': data=js if original else dealjs
-                          else:
-                              try:
-                                  if path not in assets: assets[path]=grab(path)
-                                  data=assets[path]
-                              except Exception: r.abort();return
-                          kind=mimetypes.guess_type(path)[0] or 'application/octet-stream'
-                          if path=='/':kind='text/html'
-                          r.fulfill(status=200,content_type=kind,body=data)
-                      ctx.route('**/*',route)
-                      page=ctx.new_page()
-                      page.goto('http://qa.invalid/index.html?pr_qa=1',wait_until='domcontentloaded',timeout=30000)
-                      selector='.moment-live' if original else '#pr-finance-review'
-                      banner_loc=page.locator(selector)
-                      banner_loc.wait_for(state='visible',timeout=10000)
-                      page.locator('#seasonal-list .seasonal-item').first.wait_for(timeout=10000)
-                      if not original: page.wait_for_function('document.querySelectorAll("#seasonal-list a").length===4',timeout=10000)
-                      result=page.evaluate("""sel=>{let r=document.querySelector(sel).getBoundingClientRect(), c=document.querySelector('.prc').getBoundingClientRect();return {width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,banner:{w:r.width,h:r.height},carousel:{w:c.width,h:c.height},columnHeights:[...document.querySelectorAll('.feeds>article')].map(e=>Math.round(e.getBoundingClientRect().height)),offers:[...document.querySelectorAll('#seasonal-list a')].map(a=>a.getAttribute('href')),href:document.querySelector(sel).getAttribute('href')}}""",selector)
-                      print('QA',width,'baseline' if original else 'candidate',json.dumps(result,ensure_ascii=False))
-                      if original: before=result;ctx.close();continue
-                      assert result['scrollWidth']==result['width'],result
-                      assert result['href']=='/finance-2027-01.html'
-                      assert result['offers']==expected,result
-                      if width>720:
-                          assert len(set(result['columnHeights']))==1,result
-                          assert abs(result['banner']['w']-before['banner']['w'])<=1
-                          assert 0<=result['banner']['h']-before['banner']['h']<=20
-                          assert result['carousel']==before['carousel']
-                      assert page.locator('#pr-finance-review .pr-review-number-value').evaluate("(el)=>getComputedStyle(el).animationName")=='none'
-                      page.emulate_media(reduced_motion='no-preference')
-                      css=page.locator('#pr-finance-review .pr-review-number-value').evaluate("(el)=>({name:getComputedStyle(el).animationName,dur:getComputedStyle(el).animationDuration})")
-                      assert css=={'name':'pr-review-gold-pulse','dur':'7.5s'}
-                      page.emulate_media(reduced_motion='reduce')
-                      if width!=320:
-                          # The only publicly logged image is the approved, non-sensitive banner being tested.
-                          shot=banner_loc.screenshot(type='jpeg',quality=45,timeout=10000)
-                          import io
-                          from PIL import Image
-                          im=Image.open(io.BytesIO(shot)); im.thumbnail((720,160))
-                          buf=io.BytesIO();im.save(buf,format='JPEG',quality=45)
-                          print('QA_IMAGE_'+str(width)+' '+base64.b64encode(buf.getvalue()).decode())
-                      banner_loc.click()
-                      page.wait_for_url('**/finance-2027-01.html',timeout=10000)
-                      assert page.locator('h2').count()==17
-                      ctx.close()
-              b.close()
-          print('PASS: exact homepage, desktop/mobile layout, link, live active offers, animation and accessibility; no production writes.')
-          
+          import concurrent.futures
+          import json
+          import re
+          import os
+          import sys
+          import urllib.request
+          import urllib.error
+          import urllib.parse
+          import urllib.robotparser
+          import xml.etree.ElementTree as ET
+          from html.parser import HTMLParser
+
+          DOMAIN='profit-ryadom.com'
+          OLD='profit-ryadom.tuqo.app'
+          BASE='https://'+DOMAIN
+          CORE=['/','/vacancies.html','/remote.html','/courier.html','/hot-news.html']
+          LIMIT=40
+          user_agent='ProfitRyadomSEOAudit/1.0'
+          class OwnedRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  u=urllib.parse.urlsplit(newurl)
+                  if u.scheme!='https' or u.hostname not in (DOMAIN,OLD) or u.username or u.password:
+                      raise ValueError('redirect outside permitted site')
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          def request(url, follow=True):
+              u=urllib.parse.urlsplit(url)
+              if u.scheme!='https' or u.hostname not in (DOMAIN,OLD) or u.username or u.password:
+                  raise ValueError('URL outside permitted site')
+              req=urllib.request.Request(url,headers={'User-Agent':user_agent,'Accept':'*/*'})
+              op=urllib.request.build_opener(OwnedRedirect() if follow else NoRedirect())
+              try:
+                  with op.open(req,timeout=18) as res:
+                      b=res.read(4_000_001)
+                      if len(b)>4_000_000: raise ValueError('response too large')
+                      return res.status,res.geturl(),res.headers,b
+              except urllib.error.HTTPError as error:
+                  return error.code,url,error.headers,b''
+          def own_url(url):
+              u=urllib.parse.urlsplit(url)
+              return u.scheme=='https' and u.netloc==DOMAIN and not u.fragment
+          def normalized(url):
+              u=urllib.parse.urlsplit(url)
+              return (u.scheme,u.netloc,u.path or '/',u.query)
+
+          findings=[]
+          details=[]
+          sitemap_pages=set()
+          def issue(msg):
+              findings.append(msg)
+              print('::warning::'+msg)
+          def safe_exception(exc):
+              return type(exc).__name__
+
+          seen=set()
+          def read_sitemap(url):
+              if not own_url(url):
+                  issue('Sitemap points outside the current domain: '+url)
+                  return
+              if url in seen: return
+              if len(seen)>=10:
+                  issue('Too many sitemap files for audit limit')
+                  return
+              seen.add(url)
+              code,end,headers,body=request(url)
+              if code!=200 or normalized(end)!=normalized(url):
+                  issue('Sitemap unavailable or redirected: '+url)
+                  return
+              root=ET.fromstring(body)
+              kind=root.tag.rsplit('}',1)[-1]
+              if kind=='sitemapindex':
+                  for e in root.findall('{*}sitemap/{*}loc'):
+                      read_sitemap((e.text or '').strip())
+              elif kind=='urlset':
+                  for e in root.findall('{*}url/{*}loc'):
+                      loc=(e.text or '').strip()
+                      if own_url(loc):
+                          sitemap_pages.add(loc)
+                      else:
+                          issue('Non-current or invalid sitemap URL: '+loc)
+              else:
+                  issue('Unexpected XML sitemap type')
+          try:
+              read_sitemap(BASE+'/sitemap.xml')
+              if not sitemap_pages: issue('No current-domain pages found in sitemap')
+              print('Sitemap current-domain pages:',len(sitemap_pages))
+          except Exception as exc:
+              issue('Sitemap check incomplete: '+safe_exception(exc))
+
+          robots=None
+          try:
+              code,url,headers,body=request(BASE+'/robots.txt')
+              if code!=200 or normalized(url)!=normalized(BASE+'/robots.txt'):
+                  issue('robots.txt unavailable or redirected')
+              else:
+                  raw=body.decode('utf-8-sig')
+                  if '<html' in raw[:500].lower() or '<!doctype' in raw[:500].lower():
+                      raise ValueError('robots returned HTML')
+                  directives=[line.split('#',1)[0].strip() for line in raw.splitlines()]
+                  maps=[line.split(':',1)[1].strip() for line in directives if line.lower().startswith('sitemap:')]
+                  if BASE+'/sitemap.xml' not in maps:
+                      issue('robots.txt does not declare current-domain sitemap.xml')
+                  if any(not own_url(m) for m in maps):
+                      issue('robots.txt declares sitemap outside current domain')
+                  robots=urllib.robotparser.RobotFileParser()
+                  robots.parse(directives)
+                  details.append('robots.txt: HTTP 200; Sitemap declarations: '+str(len(maps)))
+          except Exception as exc:
+              issue('robots.txt check incomplete: '+safe_exception(exc))
+
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.canon=[]
+                  self.meta=[]
+                  self.old_links=set()
+                  self.title=False
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='link' and 'canonical' in (a.get('rel') or '').lower().split():
+                      self.canon.append(a.get('href') or '')
+                  if tag=='meta' and (a.get('name') or '').lower() in ('robots','googlebot','yandex'):
+                      self.meta.append(a.get('content') or '')
+                  if tag=='title': self.title=True
+                  if tag=='a':
+                      link=a.get('href') or ''
+                      u=urllib.parse.urlsplit(link)
+                      if u.hostname==OLD:
+                          self.old_links.add(u.path or '/')
+
+          targets=list(dict.fromkeys([BASE+p for p in CORE]+sorted(sitemap_pages)))
+          if len(targets)>LIMIT:
+              details.append('Page sample limited to '+str(LIMIT)+' of '+str(len(targets))+' URLs.')
+          def page_check(url):
+              issues=[]
+              code,end,headers,body=request(url)
+              if code!=200:
+                  return url,['HTTP '+str(code)]
+              if normalized(end)!=normalized(url):
+                  issues.append('unexpected redirect to '+end)
+              if 'text/html' not in headers.get('Content-Type','').lower():
+                  return url,issues+['not HTML']
+              p=Page()
+              p.feed(body.decode('utf-8-sig'))
+              if len(p.canon)!=1 or not p.canon[0]:
+                  issues.append('missing or multiple canonical tags')
+              else:
+                  canonical=urllib.parse.urljoin(end,p.canon[0])
+                  if normalized(canonical)!=normalized(url):
+                      issues.append('canonical mismatch: '+canonical)
+                  elif not own_url(p.canon[0]):
+                      issues.append('canonical is not an absolute current-domain HTTPS URL')
+              directives=','.join(p.meta + headers.get_all('X-Robots-Tag',[])).lower()
+              tokens=directives.replace(':',' ').replace(',',' ').split()
+              if 'noindex' in tokens or 'none' in tokens:
+                  issues.append('noindex on expected indexable page')
+              if not p.title: issues.append('missing title')
+              if url==BASE+'/':
+                  raw=body.decode('utf-8-sig')
+                  site_names=[]
+                  for block in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',raw,re.I|re.S):
+                      try:
+                          obj=json.loads(block)
+                          if isinstance(obj,dict):
+                              nodes=obj.get('@graph',[obj])
+                          else: nodes=obj if isinstance(obj,list) else []
+                          for node in nodes:
+                              if isinstance(node,dict) and node.get('@type')=='WebSite' and node.get('url')==url:
+                                  site_names.append(node.get('name',''))
+                      except (ValueError,TypeError): pass
+                  if not any(n.casefold()=='профит рядом' for n in site_names if isinstance(n,str)):
+                      issues.append('missing current-domain WebSite brand name')
+              if p.old_links: issues.append(str(len(p.old_links))+' old-domain internal links')
+              if robots:
+                  for bot in ('Googlebot','YandexBot'):
+                      if not robots.can_fetch(bot,url): issues.append('robots blocks '+bot)
+              return url,issues
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              futures={pool.submit(page_check,u):u for u in targets[:LIMIT]}
+              for future in concurrent.futures.as_completed(futures):
+                  url=futures[future]
+                  try:
+                      _, issues=future.result()
+                  except Exception as exc:
+                      issues=['page check incomplete: '+safe_exception(exc)]
+                  path=urllib.parse.urlsplit(url).path or '/'
+                  details.append(path+': '+('; '.join(issues) if issues else 'OK'))
+                  for problem in issues: issue(path+': '+problem)
+
+          # Check direct permanent redirects for core landing pages, never follow affiliate links.
+          for path in CORE:
+              try:
+                  code,_,headers,_=request('https://'+OLD+path,follow=False)
+                  dest=urllib.parse.urljoin('https://'+OLD+path,headers.get('Location',''))
+                  if code not in (301,308) or normalized(dest)!=normalized(BASE+path):
+                      issue('Old domain '+path+': expected direct permanent redirect; HTTP '+str(code)+
+                            (' to '+dest if code in (301,302,307,308) else ''))
+                  else:
+                      details.append('Old domain '+path+': permanent redirect OK')
+              except Exception as exc:
+                  issue('Old domain '+path+': redirect check incomplete: '+safe_exception(exc))
+
+          lines=['## Search readiness audit','',
+                 'Only technical checks. Actual Google/Yandex indexing and positions are not measured.',
+                 '', 'Sitemap URLs on current domain: '+str(len(sitemap_pages)),
+                 'Detected issues: '+str(len(findings)),'','### Results']
+          lines += ['- '+s for s in sorted(details)]
+          if findings:
+              lines += ['','### Needs attention']+['- '+s for s in findings]
+          lines += ['','Read-only; no website edits, deployments, or affiliate clicks.']
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as summary:
+              summary.write('\n'.join(lines)+'\n')
+          print('SEO audit issues:',len(findings))
+          sys.exit(int(bool(findings)))
           PY
+
+  tuqo_api:
+    # Existing daily audit also verifies the native manifest for the backup system.
+    # The script forces probe mode on scheduled and manual dispatch events; no scheduled writes.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Scope-check Tuqo credential and process reviewed request
+        env:
+          TUQO_API_KEY: ${{ secrets.TUQO_API_KEY }}
+        run: python3 scripts/tuqo_site_patch.py
