@@ -2,6 +2,26 @@
   "schemaVersion": 1,
   "items": [
     {
+      "id": "ollama:tag:github.com,2008:Repository/658928958/v0.41.0-rc1",
+      "tool": "ollama",
+      "topic": "Локальные языковые модели",
+      "title": "v0.41.0-rc1",
+      "source": "https://github.com/ollama/ollama/releases/tag/v0.41.0-rc1",
+      "updated": "2026-12-30T01:05:36Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
+      "id": "ollama:tag:github.com,2008:Repository/658928958/v0.41.0-rc0",
+      "tool": "ollama",
+      "topic": "Локальные языковые модели",
+      "title": "v0.41.0-rc0",
+      "source": "https://github.com/ollama/ollama/releases/tag/v0.41.0-rc0",
+      "updated": "2026-12-29T23:45:53Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
       "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@1.123.113",
       "tool": "n8n",
       "topic": "Автоматизация",
