@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "items": [
     {
+      "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@3.7.8",
+      "tool": "n8n",
+      "topic": "Автоматизация",
+      "title": "n8n@3.7.8",
+      "source": "https://github.com/n8n-io/n8n/releases/tag/n8n%403.7.8",
+      "updated": "2026-12-30T14:07:49Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
       "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@3.7.7",
       "tool": "n8n",
       "topic": "Автоматизация",
