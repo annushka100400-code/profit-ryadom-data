@@ -39,8 +39,9 @@
     "message_id": 31
   },
   "finance-review-jan2027-vk": {
-    "status": "reserved",
+    "status": "sent",
     "mode": "manual",
-    "at": "2026-12-31T06:34:35.068276+00:00"
+    "at": "2026-12-31T06:34:37.645892+00:00",
+    "message_id": 32
   }
 }
