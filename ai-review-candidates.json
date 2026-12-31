@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "items": [
     {
+      "id": "rembg:tag:github.com,2008:Repository/286500101/v2.0.100",
+      "tool": "rembg",
+      "topic": "Изображения",
+      "title": "v2.0.100",
+      "source": "https://github.com/danielgatis/rembg/releases/tag/v2.0.100",
+      "updated": "2026-12-30T23:27:09Z",
+      "reviewState": "candidate",
+      "publishAllowed": false
+    },
+    {
       "id": "n8n:tag:github.com,2008:Repository/193215554/n8n@3.8.4",
       "tool": "n8n",
       "topic": "Автоматизация",
