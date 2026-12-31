@@ -163,10 +163,10 @@ jobs:
       - name: Check and send one editorial post
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          POST_ID: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Publish approved January finance overview to Telegram' && 'finance-review-jan2027-vk' || github.event_name == 'workflow_dispatch' && inputs.post_id || '' }}
+          POST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.post_id || '' }}
           REPAIR_CAPTION: ${{ (github.event_name == 'workflow_dispatch' && inputs.repair_holiday_caption) || (github.event_name == 'push' && github.event.head_commit.message == 'Repair social delivery and article links 2026-12-25') }}
           BACKUP: ${{ github.event_name == 'workflow_run' }}
-          SEND: ${{ (github.event_name == 'schedule') || (github.event_name == 'workflow_run') || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.event.head_commit.message == 'Recover daily Telegram publisher' || github.event.head_commit.message == 'Publish approved January finance overview to Telegram')) }}
+          SEND: ${{ (github.event_name == 'schedule') || (github.event_name == 'workflow_run') || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Recover daily Telegram publisher') }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -194,7 +194,6 @@ jobs:
           retired_generic_ids = {'reply-example', 'shift-time', 'cv-specific', 'trial-task', 'interview-back'}
           queue = [(key, body) for key, body in queue if key not in retired_generic_ids]
           queue.append(('voice-tool-pilot-01', 'Озвучить текст бесплатно и скачать аудио?\n\nМы сделали инструмент, который превращает короткий текст на русском в WAV. Например, можно озвучить объявление, сообщение клиенту или небольшую презентацию. Введите до 500 символов, нажмите «Создать аудио», а затем «Скачать WAV». Регистрация не нужна; при первом запуске браузер скачает голосовую модель (около 90 МБ). Текст обрабатывается на устройстве.\n\nЕсли инструмент пригодился, отправьте ролик коллегам. Подписывайтесь на ПРОФИТ РЯДОМ: здесь проверяем бесплатные инструменты для работы, считаем реальный доход от подработок и собираем способы сэкономить. Без обещаний лёгких денег.'))
-          queue.append(("finance-review-jan2027-vk", "🎄 Январь: оливье заканчивается, а изменения только начинаются!\n\nС 1 января меняются правила выплат, зарплат, пособий, налогов и вкладов.\n\n💰 Кому прибавят зарплату?\n\n📅 Когда ждать пенсии и пособия?\n\n🏦 Что изменится для вкладчиков?\n\n🤔 Что нужно знать самозанятым?\n\nСобрали 17 важных изменений простым языком — с датами, практическими советами и официальными источниками.\n\nЧитайте, пока кошелёк ещё празднует! 😉"))
           from scripts.ai_social import approved, telegram_rows
           ai_approved = approved()
           queue.extend(telegram_rows(ai_approved))
@@ -246,12 +245,10 @@ jobs:
           routes.update({x['id']:x['route'] for x in ai_approved})
           route = routes.get(key,'/vacancies.html')
           if key == 'voice-tool-pilot-01': route = '/'
-          if key == 'finance-review-jan2027-vk': route = '/finance-2027-01.html'
           fragment = '#ozvuchka-teksta' if key == 'voice-tool-pilot-01' else ''
           url = 'https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='telegram',utm_medium='social',utm_campaign='free_tools' if fragment else 'editorial',utm_content=key))+fragment
           cta = 'Читать «ИИ с пользой»' if key.startswith('ai-') else ('Читать статью на ПРОФИТ РЯДОМ' if key == 'holiday-emerald-20261225' else 'Смотреть вакансии на ПРОФИТ РЯДОМ')
           if key == 'voice-tool-pilot-01': cta = 'Попробовать озвучку и скачать WAV'
-          if key == 'finance-review-jan2027-vk': cta = '👉 Читать полный обзор'
           title, sep, body_text = message.partition('\n\n')
           caption = '<b>'+html.escape(title)+'</b>'+sep+html.escape(body_text)+'\n\n<a href="'+html.escape(url,quote=True)+'">'+html.escape(cta)+'</a>'
           if len((message+'\n\n'+cta).encode('utf-16-le'))//2 > 1024:
@@ -377,16 +374,6 @@ jobs:
               photo_path = Path('vk-rss/holiday-emerald-20261225.jpg')
               if not photo_path.is_file():
                   raise SystemExit('Approved emerald Santa artwork missing; nothing sent.')
-              with Image.open(photo_path) as check:
-                  check.verify()
-          elif key == 'finance-review-jan2027-vk':
-              import base64
-              asset = Path('social/finance-2027-01-cat.jpg.b64')
-              if not asset.is_file():
-                  raise SystemExit('Approved January illustration missing; nothing sent.')
-              photo_path.write_bytes(base64.b64decode(asset.read_text().strip(), validate=True))
-              if hashlib.sha256(photo_path.read_bytes()).hexdigest() != '06600f76f19d78011c6e19b6621c26d0be6f87b5806d0fb0a300c9bb963cdcd1':
-                  raise SystemExit('January illustration changed; nothing sent.')
               with Image.open(photo_path) as check:
                   check.verify()
           else:
