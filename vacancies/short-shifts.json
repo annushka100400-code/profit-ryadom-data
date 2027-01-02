@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2027-01-02T11:42:00Z",
+  "items": [
+    {
+      "category": "short-shifts",
+      "tag": "Четыре часа · 3 января",
+      "title": "Выкладка товара, Чижик",
+      "price": "1 027,68 ₽ за смену",
+      "meta": "17:00–21:00 · ул. Подлесная, 3б",
+      "description": "Выкладка товаров и работа с коробками.",
+      "expiresAt": "2027-01-03T17:00:00+05:00",
+      "id": "6b38dd2bf52e3b6523f303a4",
+      "url": "https://mygig.ru/perm/vacancies/6b38dd2bf52e3b6523f303a4",
+      "source": "MyGig"
+    },
+    {
+      "category": "one-day",
+      "tag": "10 оплачиваемых часов · 3 января",
+      "title": "Спортмастер",
+      "price": "3 150 ₽ за смену",
+      "meta": "11:00–22:00 · ул. Куйбышева, 16",
+      "description": "Условия работы и требования — в карточке смены.",
+      "expiresAt": "2027-01-03T11:00:00+05:00",
+      "id": "6b2e68c23f4b0c34d4a9ae4c",
+      "url": "https://mygig.ru/perm/vacancies/6b2e68c23f4b0c34d4a9ae4c",
+      "source": "MyGig"
+    },
+    {
+      "category": "one-day",
+      "tag": "8 оплачиваемых часов · 4 января",
+      "title": "Сборка заказов, Перекрёсток",
+      "price": "2 144 ₽ за смену",
+      "meta": "09:00–18:00 · ул. Николая Островского, 91",
+      "description": "Требуется медицинская книжка.",
+      "expiresAt": "2027-01-04T09:00:00+05:00",
+      "id": "6b33574b3f4b0c34d4c62125",
+      "url": "https://mygig.ru/perm/vacancies/6b33574b3f4b0c34d4c62125",
+      "source": "MyGig"
+    },
+    {
+      "category": "short-shifts",
+      "tag": "4 оплачиваемых часа · 9 января",
+      "title": "Пятёрочка",
+      "price": "912 ₽ за смену",
+      "meta": "17:00–22:00 · ул. Гашкова, 25А",
+      "description": "Условия работы и требования — в карточке смены.",
+      "expiresAt": "2027-01-09T17:00:00+05:00",
+      "id": "6b2e72903f4b0c34d4acc3f7",
+      "url": "https://mygig.ru/perm/vacancies/6b2e72903f4b0c34d4acc3f7",
+      "source": "MyGig"
+    },
+    {
+      "category": "short-shifts",
+      "tag": "4 часа · 9 января",
+      "title": "Помощь покупателям, Перекрёсток",
+      "price": "1 136 ₽ за смену",
+      "meta": "18:00–22:00 · б-р Гагарина, 91",
+      "description": "Помощь покупателям в зоне касс самообслуживания.",
+      "expiresAt": "2027-01-09T18:00:00+05:00",
+      "id": "6b35e122f52e3b652334dc18",
+      "url": "https://mygig.ru/perm/vacancies/6b35e122f52e3b652334dc18",
+      "source": "MyGig"
+    }
+  ]
+}
