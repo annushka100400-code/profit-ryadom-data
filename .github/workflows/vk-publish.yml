@@ -40,7 +40,7 @@ jobs:
       - name: Validate or append one original VK RSS item
         env:
           VK_BACKUP: ${{ github.event_name == 'workflow_run' }}
-          VK_SEND: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Repair social delivery and article links 2026-12-25') }}
+          VK_SEND: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.event.head_commit.message == 'Repair social delivery and article links 2026-12-25' || github.event.head_commit.message == 'Publish verified short-shift digest 2027-01-02')) }}
         shell: bash
         run: |
           python3 - <<'PY'
