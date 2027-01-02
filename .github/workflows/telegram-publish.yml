@@ -197,6 +197,9 @@ jobs:
           from scripts.ai_social import approved, telegram_rows
           ai_approved = approved()
           queue.extend(telegram_rows(ai_approved))
+          from scripts.short_shifts_social import telegram_rows as short_shift_rows, ROUTE as short_shift_route
+          shift_rows = short_shift_rows()
+          queue = shift_rows + queue
           assert len({key for key, _ in queue}) == len(queue), 'Duplicate queue IDs'
           path = Path('telegram-publication-state.json')
           state = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
@@ -243,11 +246,13 @@ jobs:
           key, message = selected
           routes = {'holiday-emerald-20261225':'/podrabotka-na-novogodnie-kanikuly.html', 'remote-checklist-01':'/remote.html', 'shift-time':'/remote.html'}
           routes.update({x['id']:x['route'] for x in ai_approved})
+          routes.update({k:short_shift_route for k,_ in shift_rows})
           route = routes.get(key,'/vacancies.html')
           if key == 'voice-tool-pilot-01': route = '/'
           fragment = '#ozvuchka-teksta' if key == 'voice-tool-pilot-01' else ''
           url = 'https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='telegram',utm_medium='social',utm_campaign='free_tools' if fragment else 'editorial',utm_content=key))+fragment
           cta = 'Читать «ИИ с пользой»' if key.startswith('ai-') else ('Читать статью на ПРОФИТ РЯДОМ' if key == 'holiday-emerald-20261225' else 'Смотреть вакансии на ПРОФИТ РЯДОМ')
+          if key.startswith('short-shifts-'): cta = 'Открыть актуальные подработки'
           if key == 'voice-tool-pilot-01': cta = 'Попробовать озвучку и скачать WAV'
           title, sep, body_text = message.partition('\n\n')
           caption = '<b>'+html.escape(title)+'</b>'+sep+html.escape(body_text)+'\n\n<a href="'+html.escape(url,quote=True)+'">'+html.escape(cta)+'</a>'
@@ -313,6 +318,8 @@ jobs:
                 "trial-task": ["СОБЕСЕДОВАНИЕ",["Тестовое на","весь выходной?"],"Как обсудить объём работы","laptop"],
                 "interview-back": ["ПОСЛЕ ВСТРЕЧИ",["Когда напомнить","о себе?"],"Готовый текст сообщения","check"]
               }
+              if key.startswith('short-shifts-'):
+                  specs[key]=('ПОДРАБОТКИ · ПЕРМЬ',['Свежие смены','на несколько часов'],'Проверяйте условия и оплату','calendar')
               kicker, title, sub, kind=specs[key]
               im=Image.new('RGB',(1080,640)); pixels=im.load()
               for y in range(640):
