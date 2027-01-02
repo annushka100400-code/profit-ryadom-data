@@ -71,6 +71,8 @@ jobs:
           posts.insert(0,('vk-voice-tool-pilot-01','ИИ С ПОЛЬЗОЙ','Текст в голос|Скачать WAV','Бесплатно, без регистрации','Нужна озвучка объявления, сообщения клиенту или небольшой презентации? Сделали бесплатный инструмент: вставьте до 500 символов русского текста, нажмите «Создать аудио», затем «Скачать WAV». Текст обрабатывается на вашем устройстве, без отправки на сервер. Первый запуск скачивает около 90 МБ голосовой модели и компонентов. Поделитесь находкой с тем, кому она пригодится. Другие проверенные бесплатные инструменты и инструкции будем показывать в Telegram: https://t.me/rabota_zdesss','/','Попробовать инструмент озвучки','wave','#FFF5E7','#B55442','#163A43','#F5D9C9'))
           from scripts.ai_social import approved, vk_rows
           posts.extend(vk_rows(approved()))
+          from scripts.short_shifts_social import vk_rows as short_shift_rows
+          posts = short_shift_rows() + posts
           assert len({p[0] for p in posts}) == len(posts)
           feed = Path('vk-rss/feed.xml')
           if not feed.is_file() or Path('vk-publication-state.json').exists():
@@ -172,7 +174,7 @@ jobs:
 
           def destination(p):
               route=p[5]
-              if route not in ('/','/vacancies.html','/remote.html','/courier.html','/podrabotka-na-novogodnie-kanikuly.html','/earn-with-ai.html'):
+              if route not in ('/','/vacancies.html','/remote.html','/courier.html','/podrabotka-na-novogodnie-kanikuly.html','/earn-with-ai.html','/podrabotka-today.html'):
                   raise SystemExit('Unexpected destination.')
               fragment='#ozvuchka-teksta' if p[0]=='vk-voice-tool-pilot-01' else ''
               url='https://profit-ryadom.com'+route+'?'+urllib.parse.urlencode(dict(utm_source='vk',utm_medium='social',utm_campaign='free_tools' if fragment else 'editorial',utm_content=p[0]))+fragment
